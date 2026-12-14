@@ -1,0 +1,8 @@
+{
+  "name": "GlyphCraft Font Studio",
+  "description": "Convert blurry or noisy typography images into smooth, professional vector fonts across OTF, TTF, WOFF, WOFF2, SVG, and EOT formats.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

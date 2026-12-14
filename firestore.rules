@@ -1,0 +1,333 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core primitives
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidMetadataMap(m) {
+      return m is map
+        && m.keys().hasAll([
+          'familyName', 'styleName', 'designer', 'version',
+          'unitsPerEm', 'ascender', 'descender', 'direction'
+        ])
+        && m.keys().hasOnly([
+          'familyName', 'styleName', 'designer', 'version',
+          'unitsPerEm', 'ascender', 'descender', 'direction',
+          'vendorId', 'copyright', 'license', 'licenseUrl',
+          'includeAutoPunctuation', 'includeNiqqudGpos'
+        ])
+        && m.familyName is string && m.familyName.size() <= 80
+        && m.styleName is string && m.styleName.size() <= 40
+        && m.designer is string && m.designer.size() <= 80
+        && m.version is string && m.version.size() <= 32
+        && m.unitsPerEm is int && m.unitsPerEm >= 100 && m.unitsPerEm <= 4096
+        && m.ascender is int && m.ascender >= 0 && m.ascender <= 4096
+        && m.descender is int && m.descender >= -2048 && m.descender <= 0
+        && m.direction in ['rtl', 'ltr']
+        && (!('vendorId' in m) || (m.vendorId is string && m.vendorId.size() <= 8))
+        && (!('copyright' in m) || (m.copyright is string && m.copyright.size() <= 160))
+        && (!('license' in m) || (m.license is string && m.license.size() <= 120))
+        && (!('licenseUrl' in m) || (m.licenseUrl is string && m.licenseUrl.size() <= 200))
+        && (!('includeAutoPunctuation' in m) || m.includeAutoPunctuation is bool)
+        && (!('includeNiqqudGpos' in m) || m.includeNiqqudGpos is bool);
+    }
+
+    function isValidCleanupMap(c) {
+      return c is map
+        && c.keys().hasAll([
+          'upscaleFactor', 'denoiseRadius', 'sharpenAmount', 'thresholdMode',
+          'manualThreshold', 'adaptiveBlockSize', 'adaptiveBias', 'despeckleStrength', 'invert'
+        ])
+        && c.keys().hasOnly([
+          'upscaleFactor', 'denoiseRadius', 'sharpenAmount', 'thresholdMode',
+          'manualThreshold', 'adaptiveBlockSize', 'adaptiveBias', 'despeckleStrength', 'invert'
+        ])
+        && c.upscaleFactor is int && c.upscaleFactor >= 1 && c.upscaleFactor <= 4
+        && c.denoiseRadius is number && c.denoiseRadius >= 0 && c.denoiseRadius <= 10
+        && c.sharpenAmount is number && c.sharpenAmount >= 0 && c.sharpenAmount <= 5
+        && c.thresholdMode in ['otsu', 'adaptive', 'manual']
+        && c.manualThreshold is number && c.manualThreshold >= 0 && c.manualThreshold <= 255
+        && c.adaptiveBlockSize is int && c.adaptiveBlockSize >= 3 && c.adaptiveBlockSize <= 101
+        && c.adaptiveBias is number && c.adaptiveBias >= -60 && c.adaptiveBias <= 60
+        && c.despeckleStrength is int && c.despeckleStrength >= 0 && c.despeckleStrength <= 6
+        && c.invert is bool;
+    }
+
+    function isValidSmoothMap(s) {
+      return s is map
+        && s.keys().hasAll([
+          'turdSize', 'alphaMax', 'optTolerance', 'curveSimplifyTolerance',
+          'straightenThresholdDeg', 'autoBaseline', 'targetCapHeight', 'sideBearing', 'fontWeightDelta'
+        ])
+        && s.keys().hasOnly([
+          'turdSize', 'alphaMax', 'optTolerance', 'curveSimplifyTolerance',
+          'straightenThresholdDeg', 'autoBaseline', 'opticalOvershoot', 'targetCapHeight', 'sideBearing', 'fontWeightDelta'
+        ])
+        && s.turdSize is number && s.turdSize >= 0 && s.turdSize <= 200
+        && s.alphaMax is number && s.alphaMax >= 0 && s.alphaMax <= 2
+        && s.optTolerance is number && s.optTolerance >= 0 && s.optTolerance <= 5
+        && s.curveSimplifyTolerance is number && s.curveSimplifyTolerance >= 0 && s.curveSimplifyTolerance <= 20
+        && s.straightenThresholdDeg is number && s.straightenThresholdDeg >= 0 && s.straightenThresholdDeg <= 15
+        && s.autoBaseline is bool
+        && (!('opticalOvershoot' in s) || s.opticalOvershoot is bool)
+        && s.targetCapHeight is number && s.targetCapHeight >= 200 && s.targetCapHeight <= 1400
+        && s.sideBearing is number && s.sideBearing >= -100 && s.sideBearing <= 400
+        && s.fontWeightDelta is number && s.fontWeightDelta >= -10 && s.fontWeightDelta <= 10;
+    }
+
+    function isValidProject(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'name', 'direction', 'singleGlyphMode', 'targetOpticalGap',
+          'glyphCount', 'kernPairCount', 'previewText', 'metadata', 'cleanup', 'smooth',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'name', 'direction', 'singleGlyphMode', 'targetOpticalGap',
+          'glyphCount', 'kernPairCount', 'previewText', 'metadata', 'cleanup', 'smooth',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.direction in ['rtl', 'ltr']
+        && data.singleGlyphMode is bool
+        && data.targetOpticalGap is number && data.targetOpticalGap >= 0 && data.targetOpticalGap <= 500
+        && data.glyphCount is int && data.glyphCount >= 0 && data.glyphCount <= 500
+        && data.kernPairCount is int && data.kernPairCount >= 0 && data.kernPairCount <= 2000
+        && data.previewText is string && data.previewText.size() <= 80
+        && isValidMetadataMap(data.metadata)
+        && isValidCleanupMap(data.cleanup)
+        && isValidSmoothMap(data.smooth)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBbox(b) {
+      return b is map
+        && b.keys().hasAll(['x', 'y', 'width', 'height'])
+        && b.keys().hasOnly(['x', 'y', 'width', 'height'])
+        && b.x is number && b.x >= 0 && b.x <= 20000
+        && b.y is number && b.y >= 0 && b.y <= 20000
+        && b.width is number && b.width >= 1 && b.width <= 20000
+        && b.height is number && b.height >= 1 && b.height <= 20000;
+    }
+
+    function isValidGlyph(data, userId, projectId) {
+      return data.keys().hasAll([
+          'ownerId', 'projectId', 'glyphIndex', 'char', 'unicode', 'name',
+          'bbox', 'rowBaselineY', 'rowCapHeight', 'verticalOffset', 'scalePercent',
+          'rawSvgPath', 'contours', 'smoothSvgPath', 'fontPathD',
+          'advanceWidth', 'leftSideBearing', 'nodeCountRaw', 'nodeCountSmooth',
+          'contourCount', 'enabled', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'projectId', 'glyphIndex', 'char', 'unicode', 'name',
+          'bbox', 'rowBaselineY', 'rowCapHeight', 'verticalOffset', 'scalePercent',
+          'rawSvgPath', 'contours', 'smoothSvgPath', 'fontPathD',
+          'advanceWidth', 'leftSideBearing', 'nodeCountRaw', 'nodeCountSmooth',
+          'contourCount', 'strokeWeightPx', 'hasSelfIntersection', 'selfIntersectionCount',
+          'enabled', 'aiConfidence', 'customSmooth', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && isValidId(data.projectId)
+        && data.projectId == projectId
+        && data.glyphIndex is int && data.glyphIndex >= 0 && data.glyphIndex <= 500
+        && data.char is string && data.char.size() >= 1 && data.char.size() <= 8
+        && data.unicode is int && data.unicode >= 0 && data.unicode <= 1114111
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 64
+        && isValidBbox(data.bbox)
+        && data.rowBaselineY is number && data.rowBaselineY >= -5000 && data.rowBaselineY <= 25000
+        && data.rowCapHeight is number && data.rowCapHeight >= 1 && data.rowCapHeight <= 20000
+        && data.verticalOffset is number && data.verticalOffset >= -1000 && data.verticalOffset <= 1000
+        && data.scalePercent is number && data.scalePercent >= 10 && data.scalePercent <= 300
+        && data.rawSvgPath is string && data.rawSvgPath.size() <= 64000
+        && data.contours is list && data.contours.size() <= 120
+        && (
+          data.contours.size() == 0 || (
+            data.contours[0] is map
+            && data.contours[0].keys().hasAll(['id', 'd', 'nodeCount', 'areaEstimate', 'enabled'])
+            && data.contours[0].keys().hasOnly(['id', 'd', 'nodeCount', 'areaEstimate', 'enabled', 'selfIntersectionCount'])
+            && data.contours[0].id is string && data.contours[0].id.size() <= 64
+            && data.contours[0].d is string && data.contours[0].d.size() <= 32000
+            && data.contours[0].nodeCount is int && data.contours[0].nodeCount >= 0
+            && data.contours[0].areaEstimate is number && data.contours[0].areaEstimate >= 0
+            && data.contours[0].enabled is bool
+            && (!('selfIntersectionCount' in data.contours[0]) || (data.contours[0].selfIntersectionCount is int && data.contours[0].selfIntersectionCount >= 0))
+          )
+        )
+        && data.smoothSvgPath is string && data.smoothSvgPath.size() <= 64000
+        && data.fontPathD is string && data.fontPathD.size() <= 64000
+        && data.advanceWidth is number && data.advanceWidth >= 0 && data.advanceWidth <= 4096
+        && data.leftSideBearing is number && data.leftSideBearing >= -500 && data.leftSideBearing <= 1000
+        && data.nodeCountRaw is int && data.nodeCountRaw >= 0 && data.nodeCountRaw <= 50000
+        && data.nodeCountSmooth is int && data.nodeCountSmooth >= 0 && data.nodeCountSmooth <= 50000
+        && data.contourCount is int && data.contourCount >= 0 && data.contourCount <= 500
+        && (!('strokeWeightPx' in data) || (data.strokeWeightPx is number && data.strokeWeightPx >= 0 && data.strokeWeightPx <= 5000))
+        && (!('hasSelfIntersection' in data) || data.hasSelfIntersection is bool)
+        && (!('selfIntersectionCount' in data) || (data.selfIntersectionCount is int && data.selfIntersectionCount >= 0 && data.selfIntersectionCount <= 1000))
+        && data.enabled is bool
+        && (!('aiConfidence' in data) || (data.aiConfidence is string && data.aiConfidence.size() <= 16))
+        && (!('customSmooth' in data) || isValidSmoothMap(data.customSmooth))
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidKerningPair(data, userId, projectId) {
+      return data.keys().hasAll([
+          'ownerId', 'projectId', 'leftChar', 'rightChar',
+          'value', 'autoValue', 'rawGap', 'kernedGap', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'projectId', 'leftChar', 'rightChar',
+          'value', 'autoValue', 'rawGap', 'kernedGap', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && isValidId(data.projectId)
+        && data.projectId == projectId
+        && data.leftChar is string && data.leftChar.size() >= 1 && data.leftChar.size() <= 8
+        && data.rightChar is string && data.rightChar.size() >= 1 && data.rightChar.size() <= 8
+        && data.value is number && data.value >= -500 && data.value <= 500
+        && data.autoValue is number && data.autoValue >= -500 && data.autoValue <= 500
+        && data.rawGap is number && data.rawGap >= -1000 && data.rawGap <= 2000
+        && data.kernedGap is number && data.kernedGap >= -1000 && data.kernedGap <= 2000
+        && data.updatedAt is timestamp;
+    }
+
+    match /users/{userId}/projects/{projectId} {
+      allow get: if isSignedIn() && isOwner(userId) && isValidId(projectId) && existing().ownerId == request.auth.uid;
+      allow list: if isSignedIn() && isOwner(userId) && existing().ownerId == request.auth.uid;
+      allow create: if isSignedIn()
+        && isVerified()
+        && isOwner(userId)
+        && isValidId(projectId)
+        && isValidProject(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isSignedIn()
+        && isVerified()
+        && isOwner(userId)
+        && isValidId(projectId)
+        && isValidProject(incoming(), userId)
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'name', 'direction', 'singleGlyphMode', 'targetOpticalGap',
+            'glyphCount', 'kernPairCount', 'previewText',
+            'metadata', 'cleanup', 'smooth', 'updatedAt'
+          ])
+        );
+      allow delete: if isSignedIn() && isVerified() && isOwner(userId) && isValidId(projectId) && existing().ownerId == request.auth.uid;
+
+      match /glyphs/{glyphId} {
+        allow get: if isSignedIn()
+          && isOwner(userId)
+          && isValidId(projectId)
+          && isValidId(glyphId)
+          && existing().ownerId == request.auth.uid
+          && exists(/databases/$(database)/documents/users/$(userId)/projects/$(projectId));
+        allow list: if isSignedIn() && isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow create: if isSignedIn()
+          && isVerified()
+          && isOwner(userId)
+          && isValidId(projectId)
+          && isValidId(glyphId)
+          && isValidGlyph(incoming(), userId, projectId)
+          && incoming().updatedAt == request.time
+          && existsAfter(/databases/$(database)/documents/users/$(userId)/projects/$(projectId))
+          && getAfter(/databases/$(database)/documents/users/$(userId)/projects/$(projectId)).data.ownerId == request.auth.uid;
+        allow update: if isSignedIn()
+          && isVerified()
+          && isOwner(userId)
+          && isValidId(projectId)
+          && isValidId(glyphId)
+          && isValidGlyph(incoming(), userId, projectId)
+          && existing().ownerId == request.auth.uid
+          && incoming().ownerId == existing().ownerId
+          && incoming().projectId == existing().projectId
+          && incoming().updatedAt == request.time
+          && existsAfter(/databases/$(database)/documents/users/$(userId)/projects/$(projectId))
+          && getAfter(/databases/$(database)/documents/users/$(userId)/projects/$(projectId)).data.ownerId == request.auth.uid
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'glyphIndex', 'char', 'unicode', 'name',
+            'bbox', 'rowBaselineY', 'rowCapHeight', 'verticalOffset', 'scalePercent',
+            'rawSvgPath', 'contours', 'smoothSvgPath', 'fontPathD',
+            'advanceWidth', 'leftSideBearing', 'nodeCountRaw', 'nodeCountSmooth',
+            'contourCount', 'strokeWeightPx', 'hasSelfIntersection', 'selfIntersectionCount',
+            'enabled', 'aiConfidence', 'customSmooth', 'updatedAt'
+          ]);
+        allow delete: if isSignedIn() && isVerified() && isOwner(userId) && isValidId(projectId) && isValidId(glyphId) && existing().ownerId == request.auth.uid;
+      }
+
+      match /kerning/{pairId} {
+        allow get: if isSignedIn()
+          && isOwner(userId)
+          && isValidId(projectId)
+          && isValidId(pairId)
+          && existing().ownerId == request.auth.uid
+          && exists(/databases/$(database)/documents/users/$(userId)/projects/$(projectId));
+        allow list: if isSignedIn() && isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow create: if isSignedIn()
+          && isVerified()
+          && isOwner(userId)
+          && isValidId(projectId)
+          && isValidId(pairId)
+          && isValidKerningPair(incoming(), userId, projectId)
+          && incoming().updatedAt == request.time
+          && existsAfter(/databases/$(database)/documents/users/$(userId)/projects/$(projectId))
+          && getAfter(/databases/$(database)/documents/users/$(userId)/projects/$(projectId)).data.ownerId == request.auth.uid;
+        allow update: if isSignedIn()
+          && isVerified()
+          && isOwner(userId)
+          && isValidId(projectId)
+          && isValidId(pairId)
+          && isValidKerningPair(incoming(), userId, projectId)
+          && existing().ownerId == request.auth.uid
+          && incoming().ownerId == existing().ownerId
+          && incoming().projectId == existing().projectId
+          && incoming().updatedAt == request.time
+          && existsAfter(/databases/$(database)/documents/users/$(userId)/projects/$(projectId))
+          && getAfter(/databases/$(database)/documents/users/$(userId)/projects/$(projectId)).data.ownerId == request.auth.uid
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'leftChar', 'rightChar', 'value', 'autoValue', 'rawGap', 'kernedGap', 'updatedAt'
+          ]);
+        allow delete: if isSignedIn() && isVerified() && isOwner(userId) && isValidId(projectId) && isValidId(pairId) && existing().ownerId == request.auth.uid;
+      }
+    }
+  }
+}

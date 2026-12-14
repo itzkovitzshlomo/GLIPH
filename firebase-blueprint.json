@@ -1,0 +1,271 @@
+{
+  "entities": {
+    "FontProject": {
+      "title": "FontProject",
+      "description": "Saved font creation project with image cleanup, vector smoothing, kerning configuration, and font metadata.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "direction": {
+          "type": "string",
+          "enum": ["rtl", "ltr"]
+        },
+        "singleGlyphMode": {
+          "type": "boolean"
+        },
+        "targetOpticalGap": {
+          "type": "number"
+        },
+        "glyphCount": {
+          "type": "integer"
+        },
+        "kernPairCount": {
+          "type": "integer"
+        },
+        "previewText": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "metadata": {
+          "type": "object"
+        },
+        "cleanup": {
+          "type": "object"
+        },
+        "smooth": {
+          "type": "object"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "name",
+        "direction",
+        "singleGlyphMode",
+        "targetOpticalGap",
+        "glyphCount",
+        "kernPairCount",
+        "previewText",
+        "metadata",
+        "cleanup",
+        "smooth",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ProjectGlyph": {
+      "title": "ProjectGlyph",
+      "description": "Single vectorized glyph belonging to a saved font project.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "projectId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "glyphIndex": {
+          "type": "integer"
+        },
+        "char": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 8
+        },
+        "unicode": {
+          "type": "integer"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "bbox": {
+          "type": "object"
+        },
+        "rowBaselineY": {
+          "type": "number"
+        },
+        "rowCapHeight": {
+          "type": "number"
+        },
+        "verticalOffset": {
+          "type": "number"
+        },
+        "scalePercent": {
+          "type": "number"
+        },
+        "rawSvgPath": {
+          "type": "string",
+          "maxLength": 64000
+        },
+        "contours": {
+          "type": "array"
+        },
+        "smoothSvgPath": {
+          "type": "string",
+          "maxLength": 64000
+        },
+        "fontPathD": {
+          "type": "string",
+          "maxLength": 64000
+        },
+        "advanceWidth": {
+          "type": "number"
+        },
+        "leftSideBearing": {
+          "type": "number"
+        },
+        "nodeCountRaw": {
+          "type": "integer"
+        },
+        "nodeCountSmooth": {
+          "type": "integer"
+        },
+        "contourCount": {
+          "type": "integer"
+        },
+        "strokeWeightPx": {
+          "type": "number"
+        },
+        "hasSelfIntersection": {
+          "type": "boolean"
+        },
+        "selfIntersectionCount": {
+          "type": "integer"
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "aiConfidence": {
+          "type": "string",
+          "maxLength": 16
+        },
+        "customSmooth": {
+          "type": "object"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "projectId",
+        "glyphIndex",
+        "char",
+        "unicode",
+        "name",
+        "bbox",
+        "rowBaselineY",
+        "rowCapHeight",
+        "verticalOffset",
+        "scalePercent",
+        "rawSvgPath",
+        "contours",
+        "smoothSvgPath",
+        "fontPathD",
+        "advanceWidth",
+        "leftSideBearing",
+        "nodeCountRaw",
+        "nodeCountSmooth",
+        "contourCount",
+        "enabled",
+        "updatedAt"
+      ]
+    },
+    "ProjectKerningPair": {
+      "title": "ProjectKerningPair",
+      "description": "Single optical kerning pair belonging to a saved font project.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "projectId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "leftChar": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 8
+        },
+        "rightChar": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 8
+        },
+        "value": {
+          "type": "number"
+        },
+        "autoValue": {
+          "type": "number"
+        },
+        "rawGap": {
+          "type": "number"
+        },
+        "kernedGap": {
+          "type": "number"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "projectId",
+        "leftChar",
+        "rightChar",
+        "value",
+        "autoValue",
+        "rawGap",
+        "kernedGap",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/projects/{projectId}": {
+      "schema": { "$ref": "#/entities/FontProject" },
+      "description": "User-owned saved font projects storing typography metadata, cleanup settings, and vector smoothing parameters."
+    },
+    "/users/{userId}/projects/{projectId}/glyphs/{glyphId}": {
+      "schema": { "$ref": "#/entities/ProjectGlyph" },
+      "description": "Per-glyph vector contours, SVG outlines, UPM paths, baseline offsets, and scaling overrides."
+    },
+    "/users/{userId}/projects/{projectId}/kerning/{pairId}": {
+      "schema": { "$ref": "#/entities/ProjectKerningPair" },
+      "description": "Calculated and manually refined kerning pairs for a saved font project."
+    }
+  }
+}

@@ -1,0 +1,2208 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  X,
+  ChevronRight,
+  ChevronLeft,
+  Sparkles,
+  Trash2,
+  RotateCcw,
+  Eye,
+  Layers,
+  SlidersHorizontal,
+  Check,
+  Scissors,
+  Merge,
+  AlignVerticalJustifyCenter,
+  Minus,
+  Plus,
+  AlertTriangle,
+  Eraser,
+  MousePointer,
+  MousePointer2,
+  PlusCircle,
+  Undo2,
+  ZoomIn,
+  ZoomOut,
+  Spline,
+  ArrowUp,
+  ArrowDown,
+  ArrowLeft,
+  ArrowRight,
+  MoveHorizontal,
+} from 'lucide-react';
+import {
+  addAnchorPointAtPosition,
+  deleteAnchorPointFromContours,
+  deleteAnchorsNearPoint,
+  extractEditableNodesWithHandles,
+  measureSvgPathBounds,
+  moveAnchorPointInContours,
+  moveBezierHandleInContours,
+  toggleAnchorCurveTypeInContours,
+} from '../lib/vectorSmoother';
+import type { ExtractedGlyph, GlyphContour, VectorSmoothSettings } from '../types/font';
+
+type OutlineTool =
+  | 'moveNode'
+  | 'addAnchor'
+  | 'deleteAnchor'
+  | 'toggle'
+  | 'deleteContour'
+  | 'split';
+
+interface SelectedAnchorRef {
+  contourId: string;
+  anchorIndex: number;
+}
+
+type ActiveNodeDrag =
+  | {
+      kind: 'anchor';
+      contourId: string;
+      anchorIndex: number;
+    }
+  | {
+      kind: 'handle';
+      contourId: string;
+      anchorIndex: number;
+      which: 'in' | 'out';
+    }
+  | {
+      kind: 'erase';
+    };
+
+type ActiveMetricsDrag =
+  | {
+      kind: 'glyphBody';
+      startSvgX: number;
+      startSvgY: number;
+      initLsb: number;
+      initRsb: number;
+      initVerticalOffset: number;
+    }
+  | {
+      kind: 'leftWall';
+      startSvgX: number;
+      initLsb: number;
+    }
+  | {
+      kind: 'rightWall';
+      startSvgX: number;
+      initRsb: number;
+    };
+
+interface GlyphContourEditorProps {
+  glyph: ExtractedGlyph;
+  allGlyphs?: ExtractedGlyph[];
+  direction?: 'rtl' | 'ltr';
+  globalSmooth: VectorSmoothSettings;
+  hasPrev: boolean;
+  hasNext: boolean;
+  canSplitGlyph: boolean;
+  canMergeNext: boolean;
+  recommendedSplitRatio: number;
+  onPrev: () => void;
+  onNext: () => void;
+  onClose: () => void;
+  onUpdateGlyph: (id: string, patch: Partial<ExtractedGlyph>) => void;
+  onToggleContour: (glyphId: string, contourId: string) => void;
+  onUpdateContours: (glyphId: string, contours: GlyphContour[]) => void;
+  onDeleteGlyph: (glyphId: string) => void;
+  onRetraceSingleGlyph: (glyphId: string, customSmooth: VectorSmoothSettings) => void;
+  onApplySmoothToAll: (smooth: VectorSmoothSettings) => void;
+  onRemoveSmallContours: (glyphId: string) => void;
+  onSplitGlyph: (glyphId: string, splitRatio?: number) => void;
+  onMergeWithNext: (glyphId: string) => void;
+  onAutoOptimizeGlyphSpacing?: (glyphId: string) => void;
+}
+
+export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
+  glyph,
+  allGlyphs = [],
+  direction = 'rtl',
+  globalSmooth,
+  hasPrev,
+  hasNext,
+  canSplitGlyph,
+  canMergeNext,
+  recommendedSplitRatio,
+  onPrev,
+  onNext,
+  onClose,
+  onUpdateGlyph,
+  onToggleContour,
+  onUpdateContours,
+  onDeleteGlyph,
+  onRetraceSingleGlyph,
+  onApplySmoothToAll,
+  onRemoveSmallContours,
+  onSplitGlyph,
+  onMergeWithNext,
+  onAutoOptimizeGlyphSpacing,
+}) => {
+  const [canvasMode, setCanvasMode] = useState<'outlines' | 'metrics' | 'split' | 'overlay'>(
+    'outlines'
+  );
+  const [outlineTool, setOutlineTool] = useState<OutlineTool>('moveNode');
+  const [outlineZoom, setOutlineZoom] = useState<number>(1);
+  const [selectedAnchor, setSelectedAnchor] = useState<SelectedAnchorRef | null>(null);
+  const [hoveredAnchorKey, setHoveredAnchorKey] = useState<string | null>(null);
+  const [hoveredHandleKey, setHoveredHandleKey] = useState<string | null>(null);
+  const [hoveredContourId, setHoveredContourId] = useState<string | null>(null);
+  const [splitPercent, setSplitPercent] = useState(50);
+  const [showHandles, setShowHandles] = useState(true);
+  const [anchorBrushPct, setAnchorBrushPct] = useState(6);
+  const [cursorSvgPos, setCursorSvgPos] = useState<{ x: number; y: number } | null>(null);
+  const [contourHistory, setContourHistory] = useState<GlyphContour[][]>([]);
+  const [manualSplitRatio, setManualSplitRatio] = useState(recommendedSplitRatio);
+  const [contextSampleText, setContextSampleText] = useState('');
+
+  const outlineSvgRef = useRef<SVGSVGElement>(null);
+  const metricsSvgRef = useRef<SVGSVGElement>(null);
+  const activeNodeDragRef = useRef<ActiveNodeDrag | null>(null);
+  const activeMetricsDragRef = useRef<ActiveMetricsDrag | null>(null);
+  const dragBaselineContoursRef = useRef<GlyphContour[] | null>(null);
+  const workingContoursRef = useRef<GlyphContour[]>(glyph.contours);
+  const didMutateDuringDragRef = useRef(false);
+
+  const splitGuideActive = outlineTool === 'split';
+
+  useEffect(() => {
+    setManualSplitRatio(recommendedSplitRatio);
+    setOutlineTool((prev) => (prev === 'split' ? 'moveNode' : prev));
+    setContourHistory([]);
+    setCursorSvgPos(null);
+    setSelectedAnchor(null);
+    setHoveredAnchorKey(null);
+    setHoveredHandleKey(null);
+    setOutlineZoom(1);
+    activeNodeDragRef.current = null;
+    activeMetricsDragRef.current = null;
+    dragBaselineContoursRef.current = null;
+  }, [glyph.id, recommendedSplitRatio]);
+
+  useEffect(() => {
+    if (!activeNodeDragRef.current) {
+      workingContoursRef.current = glyph.contours;
+    }
+  }, [glyph.contours]);
+
+  const activeSmooth = glyph.customSmooth ?? globalSmooth;
+
+  const padW = glyph.bbox.width + 8;
+  const padH = glyph.bbox.height + 8;
+
+  const zoomViewWidth = padW / outlineZoom;
+  const zoomViewHeight = padH / outlineZoom;
+  const zoomViewMinX = (padW - zoomViewWidth) / 2;
+  const zoomViewMinY = (padH - zoomViewHeight) / 2;
+
+  const editableNodes = useMemo(
+    () => extractEditableNodesWithHandles(glyph.contours),
+    [glyph.contours]
+  );
+
+  const selectedNodeObj = useMemo(() => {
+    if (!selectedAnchor) return null;
+    return (
+      editableNodes.find(
+        (n) =>
+          n.contourId === selectedAnchor.contourId &&
+          n.anchorIndex === selectedAnchor.anchorIndex
+      ) ?? null
+    );
+  }, [editableNodes, selectedAnchor]);
+
+  const effectiveRightSideBearing = useMemo(() => {
+    if (typeof glyph.rightSideBearing === 'number' && Number.isFinite(glyph.rightSideBearing)) {
+      return Math.round(glyph.rightSideBearing);
+    }
+    const bounds = glyph.fontPathD ? measureSvgPathBounds(glyph.fontPathD) : null;
+    if (bounds && bounds.valid) {
+      return Math.round(glyph.advanceWidth - bounds.maxX);
+    }
+    return Math.max(20, Math.round(glyph.leftSideBearing));
+  }, [glyph.rightSideBearing, glyph.fontPathD, glyph.advanceWidth, glyph.leftSideBearing]);
+
+  const nodeStroke = Math.max(0.55, padW / 145 / Math.sqrt(outlineZoom));
+  const nodeRadius = Math.max(0.95, padW / 80 / Math.sqrt(outlineZoom));
+  const anchorBrushSvg = Math.max(
+    nodeRadius * 1.6,
+    (Math.max(padW, padH) * anchorBrushPct) / 100
+  );
+
+  const pushContourUndoAndApply = useCallback(
+    (nextContours: GlyphContour[]) => {
+      setContourHistory((prev) => [...prev.slice(-29), glyph.contours]);
+      onUpdateContours(glyph.id, nextContours);
+    },
+    [glyph.contours, glyph.id, onUpdateContours]
+  );
+
+  const handleUndoContours = useCallback(() => {
+    setContourHistory((prev) => {
+      if (prev.length === 0) return prev;
+      const last = prev[prev.length - 1];
+      onUpdateContours(glyph.id, last);
+      return prev.slice(0, -1);
+    });
+  }, [glyph.id, onUpdateContours]);
+
+  const nudgeSelectedAnchor = useCallback(
+    (dx: number, dy: number) => {
+      if (!selectedAnchor) return;
+      const node = editableNodes.find(
+        (n) =>
+          n.contourId === selectedAnchor.contourId &&
+          n.anchorIndex === selectedAnchor.anchorIndex
+      );
+      if (!node) return;
+      const next = moveAnchorPointInContours(
+        glyph.contours,
+        selectedAnchor.contourId,
+        selectedAnchor.anchorIndex,
+        node.x + dx,
+        node.y + dy,
+        true
+      );
+      pushContourUndoAndApply(next);
+    },
+    [selectedAnchor, editableNodes, glyph.contours, pushContourUndoAndApply]
+  );
+
+  // Keyboard precision nudging & undo inside Illustrator outline mode
+  useEffect(() => {
+    if (canvasMode !== 'outlines') return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return;
+
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+        e.preventDefault();
+        handleUndoContours();
+        return;
+      }
+
+      if (!selectedAnchor || outlineTool !== 'moveNode') return;
+      const step = e.shiftKey ? 3 : 0.75;
+      if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        nudgeSelectedAnchor(-step, 0);
+      } else if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        nudgeSelectedAnchor(step, 0);
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        nudgeSelectedAnchor(0, -step);
+      } else if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        nudgeSelectedAnchor(0, step);
+      } else if (e.key === 'Delete' || e.key === 'Backspace') {
+        e.preventDefault();
+        const next = deleteAnchorPointFromContours(
+          glyph.contours,
+          selectedAnchor.contourId,
+          selectedAnchor.anchorIndex
+        );
+        pushContourUndoAndApply(next);
+        setSelectedAnchor(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [
+    canvasMode,
+    outlineTool,
+    selectedAnchor,
+    glyph.contours,
+    handleUndoContours,
+    nudgeSelectedAnchor,
+    pushContourUndoAndApply,
+  ]);
+
+  const getSvgPointFromRef = (
+    svg: SVGSVGElement | null,
+    e: React.PointerEvent<SVGSVGElement> | React.MouseEvent<SVGSVGElement>,
+    fallbackMinX: number,
+    fallbackMinY: number,
+    fallbackW: number,
+    fallbackH: number
+  ) => {
+    if (!svg) return null;
+    const ctm = svg.getScreenCTM();
+    if (ctm) {
+      const pt = svg.createSVGPoint();
+      pt.x = e.clientX;
+      pt.y = e.clientY;
+      const mapped = pt.matrixTransform(ctm.inverse());
+      return { x: mapped.x, y: mapped.y };
+    }
+    const rect = svg.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return null;
+    return {
+      x: fallbackMinX + ((e.clientX - rect.left) / rect.width) * fallbackW,
+      y: fallbackMinY + ((e.clientY - rect.top) / rect.height) * fallbackH,
+    };
+  };
+
+  const getOutlineSvgPoint = (
+    e: React.PointerEvent<SVGSVGElement> | React.MouseEvent<SVGSVGElement>
+  ) =>
+    getSvgPointFromRef(
+      outlineSvgRef.current,
+      e,
+      zoomViewMinX,
+      zoomViewMinY,
+      zoomViewWidth,
+      zoomViewHeight
+    );
+
+  const contoursEqual = (a: GlyphContour[], b: GlyphContour[]) =>
+    a.length === b.length && a.every((item, idx) => item.id === b[idx].id && item.d === b[idx].d);
+
+  const applyAnchorEraserAt = (svgX: number, svgY: number, singleIfHit: boolean) => {
+    const curr = workingContoursRef.current;
+    let next = curr;
+
+    if (singleIfHit) {
+      let closest: { contourId: string; anchorIndex: number; d: number } | null = null;
+      const singleThreshold = Math.max(nodeRadius * 2.5, anchorBrushSvg * 0.7);
+      for (const a of editableNodes) {
+        const d = Math.hypot(a.x - svgX, a.y - svgY);
+        if (d <= singleThreshold && (!closest || d < closest.d)) {
+          closest = { contourId: a.contourId, anchorIndex: a.anchorIndex, d };
+        }
+      }
+      if (closest) {
+        next = deleteAnchorPointFromContours(curr, closest.contourId, closest.anchorIndex);
+      } else {
+        next = deleteAnchorsNearPoint(curr, svgX, svgY, anchorBrushSvg);
+      }
+    } else {
+      next = deleteAnchorsNearPoint(curr, svgX, svgY, anchorBrushSvg);
+    }
+
+    if (!contoursEqual(curr, next)) {
+      workingContoursRef.current = next;
+      didMutateDuringDragRef.current = true;
+      onUpdateContours(glyph.id, next);
+    }
+  };
+
+  const finishOutlinePointerDrag = () => {
+    if (!activeNodeDragRef.current) return;
+    activeNodeDragRef.current = null;
+    if (didMutateDuringDragRef.current && dragBaselineContoursRef.current) {
+      const snapshot = dragBaselineContoursRef.current;
+      setContourHistory((prev) => [...prev.slice(-29), snapshot]);
+    }
+    dragBaselineContoursRef.current = null;
+    didMutateDuringDragRef.current = false;
+  };
+
+  const handleOutlinePointerDown = (e: React.PointerEvent<SVGSVGElement>) => {
+    const pt = getOutlineSvgPoint(e);
+    if (!pt) return;
+
+    if (outlineTool === 'deleteAnchor') {
+      e.preventDefault();
+      e.currentTarget.setPointerCapture(e.pointerId);
+      dragBaselineContoursRef.current = glyph.contours;
+      workingContoursRef.current = glyph.contours;
+      didMutateDuringDragRef.current = false;
+      activeNodeDragRef.current = { kind: 'erase' };
+      setCursorSvgPos(pt);
+      applyAnchorEraserAt(pt.x, pt.y, true);
+      return;
+    }
+
+    if (outlineTool === 'addAnchor') {
+      e.preventDefault();
+      const maxEdgeDist = Math.max(nodeRadius * 3.5, padW * 0.045);
+      const added = addAnchorPointAtPosition(glyph.contours, pt.x, pt.y, maxEdgeDist);
+      if (added.inserted) {
+        pushContourUndoAndApply(added.contours);
+        setSelectedAnchor(added.inserted);
+      }
+      return;
+    }
+
+    if (outlineTool === 'moveNode') {
+      // Check Bezier control handles first so handles overlaying near anchors can be grabbed accurately
+      const handleHitThresh = Math.max(nodeRadius * 2.4, padW * 0.028);
+      if (showHandles) {
+        let bestHandle: {
+          contourId: string;
+          anchorIndex: number;
+          which: 'in' | 'out';
+          d: number;
+        } | null = null;
+
+        for (const n of editableNodes) {
+          if (n.inHandle) {
+            const d = Math.hypot(n.inHandle.x - pt.x, n.inHandle.y - pt.y);
+            if (d <= handleHitThresh && (!bestHandle || d < bestHandle.d)) {
+              bestHandle = {
+                contourId: n.contourId,
+                anchorIndex: n.anchorIndex,
+                which: 'in',
+                d,
+              };
+            }
+          }
+          if (n.outHandle) {
+            const d = Math.hypot(n.outHandle.x - pt.x, n.outHandle.y - pt.y);
+            if (d <= handleHitThresh && (!bestHandle || d < bestHandle.d)) {
+              bestHandle = {
+                contourId: n.contourId,
+                anchorIndex: n.anchorIndex,
+                which: 'out',
+                d,
+              };
+            }
+          }
+        }
+
+        if (bestHandle) {
+          e.preventDefault();
+          e.currentTarget.setPointerCapture(e.pointerId);
+          setSelectedAnchor({
+            contourId: bestHandle.contourId,
+            anchorIndex: bestHandle.anchorIndex,
+          });
+          dragBaselineContoursRef.current = glyph.contours;
+          workingContoursRef.current = glyph.contours;
+          didMutateDuringDragRef.current = false;
+          activeNodeDragRef.current = {
+            kind: 'handle',
+            contourId: bestHandle.contourId,
+            anchorIndex: bestHandle.anchorIndex,
+            which: bestHandle.which,
+          };
+          return;
+        }
+      }
+
+      // Check anchor points
+      const anchorHitThresh = Math.max(nodeRadius * 2.8, padW * 0.032);
+      let bestAnchor: { contourId: string; anchorIndex: number; d: number } | null = null;
+      for (const n of editableNodes) {
+        const d = Math.hypot(n.x - pt.x, n.y - pt.y);
+        if (d <= anchorHitThresh && (!bestAnchor || d < bestAnchor.d)) {
+          bestAnchor = { contourId: n.contourId, anchorIndex: n.anchorIndex, d };
+        }
+      }
+
+      if (bestAnchor) {
+        e.preventDefault();
+        e.currentTarget.setPointerCapture(e.pointerId);
+        setSelectedAnchor({
+          contourId: bestAnchor.contourId,
+          anchorIndex: bestAnchor.anchorIndex,
+        });
+        dragBaselineContoursRef.current = glyph.contours;
+        workingContoursRef.current = glyph.contours;
+        didMutateDuringDragRef.current = false;
+        activeNodeDragRef.current = {
+          kind: 'anchor',
+          contourId: bestAnchor.contourId,
+          anchorIndex: bestAnchor.anchorIndex,
+        };
+      } else {
+        setSelectedAnchor(null);
+      }
+    }
+  };
+
+  const handleOutlinePointerMove = (e: React.PointerEvent<SVGSVGElement>) => {
+    const pt = getOutlineSvgPoint(e);
+    if (!pt) return;
+    setCursorSvgPos(pt);
+
+    const drag = activeNodeDragRef.current;
+    if (!drag) return;
+
+    if (drag.kind === 'erase') {
+      applyAnchorEraserAt(pt.x, pt.y, false);
+      return;
+    }
+
+    if (drag.kind === 'anchor') {
+      const next = moveAnchorPointInContours(
+        workingContoursRef.current,
+        drag.contourId,
+        drag.anchorIndex,
+        pt.x,
+        pt.y,
+        true
+      );
+      if (!contoursEqual(workingContoursRef.current, next)) {
+        workingContoursRef.current = next;
+        didMutateDuringDragRef.current = true;
+        onUpdateContours(glyph.id, next);
+      }
+      return;
+    }
+
+    if (drag.kind === 'handle') {
+      const next = moveBezierHandleInContours(
+        workingContoursRef.current,
+        drag.contourId,
+        drag.anchorIndex,
+        drag.which,
+        pt.x,
+        pt.y
+      );
+      if (!contoursEqual(workingContoursRef.current, next)) {
+        workingContoursRef.current = next;
+        didMutateDuringDragRef.current = true;
+        onUpdateContours(glyph.id, next);
+      }
+    }
+  };
+
+  const updateLocalSmooth = (patch: Partial<VectorSmoothSettings>) => {
+    const next = { ...activeSmooth, ...patch };
+    onRetraceSingleGlyph(glyph.id, next);
+  };
+
+  const applyExtraPolish = () => {
+    updateLocalSmooth({
+      curveSimplifyTolerance: Math.min(5, activeSmooth.curveSimplifyTolerance + 1.2),
+      alphaMax: 1.25,
+      optTolerance: Math.min(1.2, activeSmooth.optTolerance + 0.25),
+      straightenThresholdDeg: Math.max(3.0, activeSmooth.straightenThresholdDeg),
+    });
+  };
+
+  const computeBaselinePresetOffset = (target: 'auto' | 'top' | 'baseline' | 'descender'): number => {
+    if (target === 'auto') return 0;
+    const effectiveCapH = activeSmooth.autoBaseline
+      ? Math.max(16, glyph.rowCapHeight)
+      : Math.max(16, glyph.bbox.height);
+    const glyphMultiplier = Math.max(0.25, Math.min(2.5, (glyph.scalePercent || 100) / 100));
+    const scale = (activeSmooth.targetCapHeight / effectiveCapH) * glyphMultiplier;
+    const baselinePixelY = activeSmooth.autoBaseline
+      ? glyph.rowBaselineY
+      : glyph.bbox.y + glyph.bbox.height;
+
+    const topAtZero = (baselinePixelY - glyph.bbox.y) * scale;
+    const bottomAtZero = (baselinePixelY - (glyph.bbox.y + glyph.bbox.height)) * scale;
+
+    if (target === 'top') {
+      return Math.round(activeSmooth.targetCapHeight - topAtZero);
+    }
+    if (target === 'baseline') {
+      return Math.round(-bottomAtZero);
+    }
+    return Math.round(-200 - bottomAtZero);
+  };
+
+  // Neighbor glyphs layout around the active glyph in 'metrics' mode
+  const neighborPreview = useMemo(() => {
+    const byChar = new Map<string, ExtractedGlyph>();
+    for (const g of allGlyphs) {
+      if (g.enabled && g.char && !byChar.has(g.char)) {
+        byChar.set(g.char, g);
+      }
+    }
+
+    const enabledList = allGlyphs.filter((g) => g.enabled && g.id !== glyph.id);
+    const defaultBefore = enabledList.find((g) => g.char === 'מ' || g.char === 'ה') ?? enabledList[0] ?? glyph;
+    const defaultAfter =
+      enabledList.find((g) => g.char === 'ר' || g.char === 'א' || g.char === 'י') ??
+      enabledList[1] ??
+      enabledList[0] ??
+      glyph;
+
+    let beforeGlyph = defaultBefore;
+    let afterGlyph = defaultAfter;
+
+    const customChars = Array.from(contextSampleText.trim());
+    if (customChars.length >= 2) {
+      beforeGlyph = byChar.get(customChars[0]) ?? defaultBefore;
+      afterGlyph = byChar.get(customChars[customChars.length - 1]) ?? defaultAfter;
+    }
+
+    // Visually left/right of [0 .. advanceWidth]
+    // In RTL: logical before (previous letter) stands to the RIGHT (+advanceWidth), logical after sits to the LEFT (-leftGlyph.advanceWidth)
+    const visualLeftGlyph = direction === 'rtl' ? afterGlyph : beforeGlyph;
+    const visualRightGlyph = direction === 'rtl' ? beforeGlyph : afterGlyph;
+
+    return {
+      visualLeftGlyph,
+      visualRightGlyph,
+      leftOffsetX: -(visualLeftGlyph?.advanceWidth ?? 0),
+      rightOffsetX: glyph.advanceWidth,
+    };
+  }, [allGlyphs, glyph, direction, contextSampleText]);
+
+  const metricsLeftBound = Math.min(-260, neighborPreview.leftOffsetX - 60);
+  const metricsRightBound = Math.max(
+    glyph.advanceWidth + 260,
+    neighborPreview.rightOffsetX + (neighborPreview.visualRightGlyph?.advanceWidth ?? 0) + 60
+  );
+  const metricsViewMinX = metricsLeftBound;
+  const metricsViewWidth = Math.max(1000, metricsRightBound - metricsLeftBound);
+
+  const getMetricsSvgPoint = (e: React.PointerEvent<SVGSVGElement>) =>
+    getSvgPointFromRef(metricsSvgRef.current, e, metricsViewMinX, -980, metricsViewWidth, 1320);
+
+  const handleMetricsPointerDown = (e: React.PointerEvent<SVGSVGElement>) => {
+    const pt = getMetricsSvgPoint(e);
+    if (!pt) return;
+
+    const wallThreshold = Math.max(26, metricsViewWidth * 0.025);
+    if (Math.abs(pt.x - 0) <= wallThreshold) {
+      e.preventDefault();
+      e.currentTarget.setPointerCapture(e.pointerId);
+      activeMetricsDragRef.current = {
+        kind: 'leftWall',
+        startSvgX: pt.x,
+        initLsb: Math.round(glyph.leftSideBearing),
+      };
+      return;
+    }
+
+    if (Math.abs(pt.x - glyph.advanceWidth) <= wallThreshold) {
+      e.preventDefault();
+      e.currentTarget.setPointerCapture(e.pointerId);
+      activeMetricsDragRef.current = {
+        kind: 'rightWall',
+        startSvgX: pt.x,
+        initRsb: effectiveRightSideBearing,
+      };
+      return;
+    }
+
+    if (pt.x >= 0 && pt.x <= glyph.advanceWidth) {
+      e.preventDefault();
+      e.currentTarget.setPointerCapture(e.pointerId);
+      activeMetricsDragRef.current = {
+        kind: 'glyphBody',
+        startSvgX: pt.x,
+        startSvgY: pt.y,
+        initLsb: Math.round(glyph.leftSideBearing),
+        initRsb: effectiveRightSideBearing,
+        initVerticalOffset: Math.round(glyph.verticalOffset),
+      };
+    }
+  };
+
+  const handleMetricsPointerMove = (e: React.PointerEvent<SVGSVGElement>) => {
+    const drag = activeMetricsDragRef.current;
+    if (!drag) return;
+    const pt = getMetricsSvgPoint(e);
+    if (!pt) return;
+
+    if (drag.kind === 'leftWall') {
+      const dx = pt.x - drag.startSvgX;
+      // Moving left wall left (negative dx) widens leftSideBearing
+      const nextLsb = Math.max(-80, Math.min(350, Math.round(drag.initLsb - dx)));
+      onUpdateGlyph(glyph.id, {
+        leftSideBearing: nextLsb,
+        rightSideBearing: effectiveRightSideBearing,
+      });
+      return;
+    }
+
+    if (drag.kind === 'rightWall') {
+      const dx = pt.x - drag.startSvgX;
+      // Moving right wall right (positive dx) widens rightSideBearing
+      const nextRsb = Math.max(-80, Math.min(350, Math.round(drag.initRsb + dx)));
+      onUpdateGlyph(glyph.id, {
+        leftSideBearing: glyph.leftSideBearing,
+        rightSideBearing: nextRsb,
+      });
+      return;
+    }
+
+    if (drag.kind === 'glyphBody') {
+      const dx = Math.round(pt.x - drag.startSvgX);
+      const dy = Math.round(pt.y - drag.startSvgY);
+      // SVG Y is negated vs Y-up font coordinates -> dragging up (negative dy) increases verticalOffset
+      const nextV = Math.max(-350, Math.min(450, drag.initVerticalOffset - dy));
+      // Moving glyph inside its advance box preserves total width while shifting LSB <-> RSB
+      const maxShift = Math.max(0, Math.min(250, drag.initLsb + drag.initRsb));
+      const clampedDelta = Math.max(-drag.initLsb - 40, Math.min(drag.initRsb + 40, dx));
+      const nextLsb = Math.max(-80, Math.min(350, drag.initLsb + clampedDelta));
+      const nextRsb = Math.max(-80, Math.min(350, drag.initLsb + drag.initRsb - nextLsb));
+      void maxShift;
+      onUpdateGlyph(glyph.id, {
+        leftSideBearing: nextLsb,
+        rightSideBearing: nextRsb,
+        verticalOffset: nextV,
+      });
+    }
+  };
+
+  const finishMetricsDrag = () => {
+    activeMetricsDragRef.current = null;
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 bg-zinc-950/55 backdrop-blur-[2px] flex items-center justify-center p-4"
+      onClick={onClose}
+    >
+      <div
+        className="bg-white border border-zinc-200 rounded-xl w-full max-w-6xl max-h-[93vh] overflow-hidden flex flex-col shadow-xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* Top Modal Header */}
+        <div className="px-5 py-3.5 border-b border-zinc-200 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                disabled={!hasPrev}
+                onClick={onPrev}
+                className="p-1.5 rounded-lg border border-zinc-200 hover:bg-zinc-50 disabled:opacity-35"
+                title="אות קודמת"
+              >
+                <ChevronRight className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                disabled={!hasNext}
+                onClick={onNext}
+                className="p-1.5 rounded-lg border border-zinc-200 hover:bg-zinc-50 disabled:opacity-35"
+                title="אות הבאה"
+              >
+                <ChevronLeft className="w-4 h-4" />
+              </button>
+            </div>
+            <div>
+              <h2 className="text-sm font-semibold text-zinc-900">
+                עורך וקטור, נקודות בסיס ומיקום — תו &quot;{glyph.char}&quot;
+              </h2>
+              <p className="text-xs text-zinc-500 font-mono tabular-nums">
+                {glyph.name} · U+{glyph.unicode.toString(16).toUpperCase().padStart(4, '0')} ·{' '}
+                {editableNodes.length} נקודות · {glyph.contours.length} צורות
+                {glyph.strokeWeightPx ? ` · עובי ${glyph.strokeWeightPx.toFixed(1)}px` : ''}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 flex-wrap">
+            <div className="flex items-center gap-1 p-1 bg-zinc-100 rounded-lg">
+              <button
+                type="button"
+                onClick={() => setCanvasMode('outlines')}
+                className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+                  canvasMode === 'outlines' ? 'bg-white text-zinc-900 shadow-xs' : 'text-zinc-600'
+                }`}
+              >
+                נקודות וידיות (Illustrator)
+              </button>
+              <button
+                type="button"
+                onClick={() => setCanvasMode('metrics')}
+                className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+                  canvasMode === 'metrics' ? 'bg-white text-zinc-900 shadow-xs' : 'text-zinc-600'
+                }`}
+              >
+                מיקום, גובה ורווחים
+              </button>
+              <button
+                type="button"
+                onClick={() => setCanvasMode('split')}
+                className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+                  canvasMode === 'split' ? 'bg-white text-zinc-900 shadow-xs' : 'text-zinc-600'
+                }`}
+              >
+                לפני / אחרי
+              </button>
+              <button
+                type="button"
+                onClick={() => setCanvasMode('overlay')}
+                className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+                  canvasMode === 'overlay' ? 'bg-white text-zinc-900 shadow-xs' : 'text-zinc-600'
+                }`}
+              >
+                גולמי מול מוחלק
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={onClose}
+              className="p-1.5 rounded-lg text-zinc-500 hover:text-zinc-900 hover:bg-zinc-100"
+              aria-label="סגור"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
+        </div>
+
+        {/* Body Split */}
+        <div className="flex-1 overflow-y-auto grid grid-cols-1 lg:grid-cols-[1fr_380px]">
+          {/* Interactive Canvas */}
+          <div className="p-5 vector-grid-bg flex flex-col items-center justify-center relative min-h-[480px] border-b lg:border-b-0 lg:border-l border-zinc-200">
+            {canvasMode === 'outlines' && (
+              <div className="w-full max-w-[540px] space-y-2.5">
+                {/* Illustrator-Style Outline Tool Switcher */}
+                <div className="flex flex-wrap items-center justify-between gap-2 bg-white border border-zinc-200 rounded-lg p-1.5 shadow-2xs">
+                  <div className="flex items-center gap-1 flex-wrap">
+                    <button
+                      type="button"
+                      onClick={() => setOutlineTool('moveNode')}
+                      className={`px-2.5 py-1 text-xs font-medium rounded-md flex items-center gap-1 transition-colors whitespace-nowrap ${
+                        outlineTool === 'moveNode'
+                          ? 'bg-[#2563EB] text-white'
+                          : 'text-zinc-700 hover:bg-zinc-100'
+                      }`}
+                    >
+                      <MousePointer2 className="w-3.5 h-3.5" />
+                      <span>הזז נקודות וידיות</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setOutlineTool('addAnchor')}
+                      className={`px-2.5 py-1 text-xs font-medium rounded-md flex items-center gap-1 transition-colors whitespace-nowrap ${
+                        outlineTool === 'addAnchor'
+                          ? 'bg-[#2563EB] text-white'
+                          : 'text-zinc-700 hover:bg-zinc-100'
+                      }`}
+                    >
+                      <PlusCircle className="w-3.5 h-3.5" />
+                      <span>+ הוסף נקודה</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setOutlineTool('deleteAnchor')}
+                      className={`px-2.5 py-1 text-xs font-medium rounded-md flex items-center gap-1 transition-colors whitespace-nowrap ${
+                        outlineTool === 'deleteAnchor'
+                          ? 'bg-red-600 text-white'
+                          : 'text-zinc-700 hover:bg-zinc-100'
+                      }`}
+                    >
+                      <Eraser className="w-3.5 h-3.5" />
+                      <span>מחק נקודות</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setOutlineTool('toggle')}
+                      className={`px-2.5 py-1 text-xs font-medium rounded-md flex items-center gap-1 transition-colors whitespace-nowrap ${
+                        outlineTool === 'toggle'
+                          ? 'bg-zinc-900 text-white'
+                          : 'text-zinc-700 hover:bg-zinc-100'
+                      }`}
+                    >
+                      <MousePointer className="w-3.5 h-3.5" />
+                      <span>הסתר צורה</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setOutlineTool('deleteContour')}
+                      className={`px-2.5 py-1 text-xs font-medium rounded-md flex items-center gap-1 transition-colors whitespace-nowrap ${
+                        outlineTool === 'deleteContour'
+                          ? 'bg-red-600 text-white'
+                          : 'text-zinc-700 hover:bg-zinc-100'
+                      }`}
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>מחק צורה</span>
+                    </button>
+                  </div>
+
+                  {contourHistory.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={handleUndoContours}
+                      className="px-2.5 py-1 text-xs font-medium border border-zinc-300 bg-white hover:bg-zinc-50 text-zinc-800 rounded-md flex items-center gap-1"
+                    >
+                      <Undo2 className="w-3.5 h-3.5" />
+                      <span>בטל</span>
+                    </button>
+                  )}
+                </div>
+
+                {/* Zoom & Handles Bar */}
+                <div className="flex flex-wrap items-center justify-between gap-2 bg-white/95 border border-zinc-200 rounded-lg px-2.5 py-1.5 text-xs">
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => setOutlineZoom((z) => Math.max(1, Number((z - 0.5).toFixed(1))))}
+                      disabled={outlineZoom <= 1}
+                      className="p-1 rounded hover:bg-zinc-100 disabled:opacity-35"
+                      title="הקטן תצוגה"
+                    >
+                      <ZoomOut className="w-3.5 h-3.5 text-zinc-700" />
+                    </button>
+                    <span className="font-mono tabular-nums text-zinc-700 min-w-[44px] text-center">
+                      {Math.round(outlineZoom * 100)}%
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setOutlineZoom((z) => Math.min(4, Number((z + 0.5).toFixed(1))))}
+                      disabled={outlineZoom >= 4}
+                      className="p-1 rounded hover:bg-zinc-100 disabled:opacity-35"
+                      title="הגדל תצוגה לעבודה מדויקת"
+                    >
+                      <ZoomIn className="w-3.5 h-3.5 text-zinc-700" />
+                    </button>
+                    {outlineZoom > 1 && (
+                      <button
+                        type="button"
+                        onClick={() => setOutlineZoom(1)}
+                        className="text-[11px] text-[#2563EB] hover:underline px-1"
+                      >
+                        אפס זום
+                      </button>
+                    )}
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => setShowHandles((v) => !v)}
+                    className={`px-2 py-0.5 rounded border text-[11px] font-medium ${
+                      showHandles
+                        ? 'border-[#2563EB] bg-blue-50 text-[#1D4ED8]'
+                        : 'border-zinc-200 bg-white text-zinc-600'
+                    }`}
+                  >
+                    {showHandles ? 'ידיות בזייה: פעיל' : 'הצג ידיות בזייה'}
+                  </button>
+                </div>
+
+                {outlineTool === 'deleteAnchor' && (
+                  <div className="bg-red-50/80 border border-red-200 rounded-lg px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs text-red-950">
+                    <span>לחץ או גרור על נקודות בסיס להסרה ({editableNodes.length} נקודות)</span>
+                    <label className="flex items-center gap-2">
+                      <span>רדיוס מחק:</span>
+                      <input
+                        type="range"
+                        min={2}
+                        max={16}
+                        step={1}
+                        value={anchorBrushPct}
+                        onChange={(e) => setAnchorBrushPct(Number(e.target.value))}
+                        className="w-20 accent-red-600"
+                      />
+                      <span className="font-mono tabular-nums">{anchorBrushPct}%</span>
+                    </label>
+                  </div>
+                )}
+
+                <div className="aspect-square bg-white/95 border border-zinc-200 rounded-xl p-5 relative flex items-center justify-center shadow-xs select-none overflow-hidden">
+                  <svg
+                    ref={outlineSvgRef}
+                    viewBox={`${zoomViewMinX} ${zoomViewMinY} ${zoomViewWidth} ${zoomViewHeight}`}
+                    onPointerDown={handleOutlinePointerDown}
+                    onPointerMove={handleOutlinePointerMove}
+                    onPointerUp={finishOutlinePointerDrag}
+                    onPointerCancel={finishOutlinePointerDrag}
+                    onPointerLeave={() => {
+                      setCursorSvgPos(null);
+                      setHoveredAnchorKey(null);
+                      setHoveredHandleKey(null);
+                    }}
+                    onClick={(e) => {
+                      if (!splitGuideActive) return;
+                      const pt = getOutlineSvgPoint(e);
+                      if (!pt) return;
+                      const ratio = (pt.x - 4) / Math.max(1, glyph.bbox.width);
+                      setManualSplitRatio(Math.max(0.08, Math.min(0.92, ratio)));
+                    }}
+                    className={`w-full h-full overflow-visible touch-none ${
+                      splitGuideActive ||
+                      outlineTool === 'deleteAnchor' ||
+                      outlineTool === 'addAnchor'
+                        ? 'cursor-crosshair'
+                        : ''
+                    }`}
+                  >
+                    {/* Top & local baseline hint */}
+                    <line
+                      x1={0}
+                      y1={4}
+                      x2={padW}
+                      y2={4}
+                      stroke="#E4E4E7"
+                      strokeWidth={nodeStroke * 0.8}
+                      strokeDasharray="3 3"
+                    />
+                    <line
+                      x1={0}
+                      y1={padH - 4}
+                      x2={padW}
+                      y2={padH - 4}
+                      stroke="#16A34A"
+                      strokeWidth={nodeStroke * 0.9}
+                      opacity={0.45}
+                    />
+
+                    {/* Clickable individual contours */}
+                    {glyph.contours.map((contour: GlyphContour) => {
+                      const isHovered = hoveredContourId === contour.id;
+                      const isDeleteMode = outlineTool === 'deleteContour';
+                      const contourClickable =
+                        outlineTool === 'toggle' || outlineTool === 'deleteContour';
+                      return (
+                        <path
+                          key={contour.id}
+                          d={contour.d}
+                          onClick={(e) => {
+                            if (!contourClickable) return;
+                            e.stopPropagation();
+                            if (isDeleteMode) {
+                              pushContourUndoAndApply(
+                                glyph.contours.filter((c) => c.id !== contour.id)
+                              );
+                            } else {
+                              onToggleContour(glyph.id, contour.id);
+                            }
+                          }}
+                          onMouseEnter={() => contourClickable && setHoveredContourId(contour.id)}
+                          onMouseLeave={() => contourClickable && setHoveredContourId(null)}
+                          fill={
+                            !contour.enabled
+                              ? 'rgba(220, 38, 38, 0.08)'
+                              : isHovered && isDeleteMode
+                              ? 'rgba(220, 38, 38, 0.28)'
+                              : isHovered && contourClickable
+                              ? 'rgba(37, 99, 235, 0.22)'
+                              : 'rgba(9, 9, 11, 0.07)'
+                          }
+                          stroke={
+                            !contour.enabled || (isHovered && isDeleteMode)
+                              ? '#DC2626'
+                              : isHovered && contourClickable
+                              ? '#1D4ED8'
+                              : '#2563EB'
+                          }
+                          strokeWidth={
+                            isHovered && contourClickable ? nodeStroke * 1.9 : nodeStroke * 1.25
+                          }
+                          strokeDasharray={!contour.enabled ? '3 2' : undefined}
+                          className={contourClickable ? 'cursor-pointer transition-colors' : ''}
+                        />
+                      );
+                    })}
+
+                    {/* Interactive Vertical Split Cut Line */}
+                    {splitGuideActive && (
+                      <line
+                        x1={4 + glyph.bbox.width * manualSplitRatio}
+                        y1={-2}
+                        x2={4 + glyph.bbox.width * manualSplitRatio}
+                        y2={padH + 2}
+                        stroke="#DC2626"
+                        strokeWidth={nodeStroke * 2.1}
+                        strokeDasharray="4 2.5"
+                        pointerEvents="none"
+                      />
+                    )}
+
+                    {/* Illustrator Bezier Control Handles & Anchor Points */}
+                    {showHandles &&
+                      editableNodes.map((node) => {
+                        const anchorKey = `${node.contourId}:${node.anchorIndex}`;
+                        const isSelected =
+                          selectedAnchor?.contourId === node.contourId &&
+                          selectedAnchor?.anchorIndex === node.anchorIndex;
+                        const isInteractive = outlineTool === 'moveNode';
+                        const inKey = `${anchorKey}:in`;
+                        const outKey = `${anchorKey}:out`;
+                        const showNodeHandles =
+                          outlineTool === 'moveNode' || isSelected || outlineZoom >= 1.5;
+
+                        if (!showNodeHandles) return null;
+
+                        return (
+                          <g key={`handles-${anchorKey}`}>
+                            {node.inHandle && (
+                              <g>
+                                <line
+                                  x1={node.x}
+                                  y1={node.y}
+                                  x2={node.inHandle.x}
+                                  y2={node.inHandle.y}
+                                  stroke={isSelected ? '#2563EB' : '#60A5FA'}
+                                  strokeWidth={
+                                    isSelected ? nodeStroke * 0.9 : nodeStroke * 0.65
+                                  }
+                                  opacity={isSelected ? 0.95 : 0.65}
+                                  pointerEvents="none"
+                                />
+                                <circle
+                                  cx={node.inHandle.x}
+                                  cy={node.inHandle.y}
+                                  r={
+                                    hoveredHandleKey === inKey || isSelected
+                                      ? nodeRadius * 0.95
+                                      : nodeRadius * 0.72
+                                  }
+                                  fill={hoveredHandleKey === inKey ? '#2563EB' : '#FFFFFF'}
+                                  stroke="#2563EB"
+                                  strokeWidth={nodeStroke * 0.8}
+                                  className={isInteractive ? 'cursor-grab' : ''}
+                                  onMouseEnter={() => isInteractive && setHoveredHandleKey(inKey)}
+                                  onMouseLeave={() => setHoveredHandleKey(null)}
+                                />
+                              </g>
+                            )}
+                            {node.outHandle && (
+                              <g>
+                                <line
+                                  x1={node.x}
+                                  y1={node.y}
+                                  x2={node.outHandle.x}
+                                  y2={node.outHandle.y}
+                                  stroke={isSelected ? '#2563EB' : '#60A5FA'}
+                                  strokeWidth={
+                                    isSelected ? nodeStroke * 0.9 : nodeStroke * 0.65
+                                  }
+                                  opacity={isSelected ? 0.95 : 0.65}
+                                  pointerEvents="none"
+                                />
+                                <circle
+                                  cx={node.outHandle.x}
+                                  cy={node.outHandle.y}
+                                  r={
+                                    hoveredHandleKey === outKey || isSelected
+                                      ? nodeRadius * 0.95
+                                      : nodeRadius * 0.72
+                                  }
+                                  fill={hoveredHandleKey === outKey ? '#2563EB' : '#FFFFFF'}
+                                  stroke="#2563EB"
+                                  strokeWidth={nodeStroke * 0.8}
+                                  className={isInteractive ? 'cursor-grab' : ''}
+                                  onMouseEnter={() => isInteractive && setHoveredHandleKey(outKey)}
+                                  onMouseLeave={() => setHoveredHandleKey(null)}
+                                />
+                              </g>
+                            )}
+                          </g>
+                        );
+                      })}
+
+                    {editableNodes.map((node) => {
+                      const key = `${node.contourId}:${node.anchorIndex}`;
+                      const isHot = hoveredAnchorKey === key;
+                      const isSelected =
+                        selectedAnchor?.contourId === node.contourId &&
+                        selectedAnchor?.anchorIndex === node.anchorIndex;
+
+                      if (outlineTool === 'deleteAnchor') {
+                        return (
+                          <circle
+                            key={key}
+                            cx={node.x}
+                            cy={node.y}
+                            r={isHot ? nodeRadius * 1.5 : nodeRadius * 1.1}
+                            fill={isHot ? '#DC2626' : '#FFFFFF'}
+                            stroke="#DC2626"
+                            strokeWidth={nodeStroke * 0.9}
+                            className="cursor-pointer"
+                            onMouseEnter={() => setHoveredAnchorKey(key)}
+                            onMouseLeave={() => setHoveredAnchorKey(null)}
+                          />
+                        );
+                      }
+
+                      const half = isSelected
+                        ? nodeRadius * 1.25
+                        : isHot
+                        ? nodeRadius * 1.1
+                        : nodeRadius * 0.85;
+                      return (
+                        <rect
+                          key={key}
+                          x={node.x - half}
+                          y={node.y - half}
+                          width={half * 2}
+                          height={half * 2}
+                          rx={
+                            node.inSegmentType === 'C' || node.outSegmentType === 'C'
+                              ? half * 0.45
+                              : 0
+                          }
+                          fill={isSelected ? '#2563EB' : isHot ? '#DBEAFE' : '#FFFFFF'}
+                          stroke={isSelected ? '#1E3A8A' : '#09090B'}
+                          strokeWidth={isSelected ? nodeStroke * 1.15 : nodeStroke * 0.8}
+                          className={outlineTool === 'moveNode' ? 'cursor-move' : ''}
+                          onMouseEnter={() =>
+                            outlineTool === 'moveNode' && setHoveredAnchorKey(key)
+                          }
+                          onMouseLeave={() => setHoveredAnchorKey(null)}
+                        />
+                      );
+                    })}
+
+                    {/* Anchor Eraser Brush Ring Preview */}
+                    {outlineTool === 'deleteAnchor' && cursorSvgPos && (
+                      <circle
+                        cx={cursorSvgPos.x}
+                        cy={cursorSvgPos.y}
+                        r={anchorBrushSvg}
+                        fill="rgba(220, 38, 38, 0.1)"
+                        stroke="#DC2626"
+                        strokeWidth={nodeStroke * 0.9}
+                        strokeDasharray="2.5 2"
+                        pointerEvents="none"
+                      />
+                    )}
+                  </svg>
+
+                  <div className="pointer-events-none absolute bottom-2 left-3 right-3 text-[11px] text-zinc-500 bg-white/85 px-2 py-0.5 rounded border border-zinc-200/70">
+                    {splitGuideActive
+                      ? 'לחץ על האות במקום שבו תרצה להפריד בין שתי האותיות'
+                      : outlineTool === 'moveNode'
+                      ? 'גרור ריבועי עוגן לשינוי הקו, או גרור עיגולים כחולים לעיצוב קימור בזייה (כמו אילוסטרייטור)'
+                      : outlineTool === 'addAnchor'
+                      ? 'לחץ בדיוק על קו המתאר הכחול כדי להוסיף נקודת בסיס חדשה'
+                      : outlineTool === 'deleteContour'
+                      ? 'לחץ על צורה כדי למחוק אותה לצמיתות'
+                      : outlineTool === 'deleteAnchor'
+                      ? 'לחץ או גרור על נקודות בסיס להסרתן'
+                      : 'לחץ על קו מתאר כדי להסתיר או להחזיר צורה'}
+                  </div>
+                </div>
+
+                {/* Selected Anchor Inspector Bar */}
+                {outlineTool === 'moveNode' && selectedNodeObj && (
+                  <div className="bg-white border border-blue-200 rounded-lg p-2.5 flex flex-wrap items-center justify-between gap-2 text-xs shadow-2xs">
+                    <div className="flex items-center gap-2 font-mono tabular-nums text-zinc-800">
+                      <span className="font-sans font-semibold text-[#1D4ED8]">
+                        נקודה #{selectedNodeObj.anchorIndex + 1}
+                      </span>
+                      <span>
+                        X:{selectedNodeObj.x.toFixed(1)} Y:{selectedNodeObj.y.toFixed(1)}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => nudgeSelectedAnchor(-0.75, 0)}
+                        className="p-1 rounded border border-zinc-200 hover:bg-zinc-100"
+                        title="הזז שמאלה"
+                      >
+                        <ArrowLeft className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => nudgeSelectedAnchor(0, -0.75)}
+                        className="p-1 rounded border border-zinc-200 hover:bg-zinc-100"
+                        title="הזז למעלה"
+                      >
+                        <ArrowUp className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => nudgeSelectedAnchor(0, 0.75)}
+                        className="p-1 rounded border border-zinc-200 hover:bg-zinc-100"
+                        title="הזז למטה"
+                      >
+                        <ArrowDown className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => nudgeSelectedAnchor(0.75, 0)}
+                        className="p-1 rounded border border-zinc-200 hover:bg-zinc-100"
+                        title="הזז ימינה"
+                      >
+                        <ArrowRight className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const next = toggleAnchorCurveTypeInContours(
+                            glyph.contours,
+                            selectedNodeObj.contourId,
+                            selectedNodeObj.anchorIndex
+                          );
+                          pushContourUndoAndApply(next);
+                        }}
+                        className="px-2 py-1 text-[11px] font-medium border border-zinc-300 bg-zinc-50 hover:bg-zinc-100 rounded flex items-center gap-1"
+                        title="הפוך פינה חדה לקימור בזייה או להיפך"
+                      >
+                        <Spline className="w-3 h-3 text-[#2563EB]" />
+                        <span>
+                          {selectedNodeObj.inSegmentType === 'C' ||
+                          selectedNodeObj.outSegmentType === 'C'
+                            ? 'המר לפינה חדה'
+                            : 'המר לעקומת בזייה'}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const next = deleteAnchorPointFromContours(
+                            glyph.contours,
+                            selectedNodeObj.contourId,
+                            selectedNodeObj.anchorIndex
+                          );
+                          pushContourUndoAndApply(next);
+                          setSelectedAnchor(null);
+                        }}
+                        className="px-2 py-1 text-[11px] font-medium border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 rounded flex items-center gap-1"
+                      >
+                        <Trash2 className="w-3 h-3" />
+                        <span>מחק נקודה</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {splitGuideActive && (
+                  <div className="bg-amber-50 border border-amber-200 rounded-lg p-3 space-y-2">
+                    <div className="flex items-center justify-between text-xs text-amber-950 font-medium">
+                      <span>כוונון קו הפיצול האדום</span>
+                      <span className="font-mono tabular-nums">
+                        {Math.round(manualSplitRatio * 100)}%
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0.08}
+                      max={0.92}
+                      step={0.01}
+                      value={manualSplitRatio}
+                      onChange={(e) => setManualSplitRatio(Number(e.target.value))}
+                      className="w-full accent-amber-600"
+                    />
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => onSplitGlyph(glyph.id, manualSplitRatio)}
+                        className="flex-1 py-1.5 text-xs font-semibold bg-amber-600 hover:bg-amber-700 text-white rounded-md"
+                      >
+                        בצע פיצול לשתי אותיות בקו המסומן
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setOutlineTool('moveNode')}
+                        className="px-3 py-1.5 text-xs border border-amber-300 text-amber-900 rounded-md hover:bg-amber-100/70"
+                      >
+                        ביטול
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {canvasMode === 'metrics' && (
+              <div className="w-full max-w-[540px] space-y-2.5">
+                {/* Neighbor Context Selector */}
+                <div className="flex flex-wrap items-center justify-between gap-2 bg-white border border-zinc-200 rounded-lg px-3 py-2 text-xs">
+                  <span className="font-medium text-zinc-700">בדיקה בין אותיות סמוכות:</span>
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      type="text"
+                      value={contextSampleText}
+                      onChange={(e) => setContextSampleText(e.target.value)}
+                      placeholder={`דוגמה: מה (לפני ואחרי ${glyph.char})`}
+                      maxLength={8}
+                      className="px-2 py-1 text-xs border border-zinc-200 rounded w-44 focus:outline-none focus:border-[#2563EB]"
+                    />
+                    {onAutoOptimizeGlyphSpacing && (
+                      <button
+                        type="button"
+                        onClick={() => onAutoOptimizeGlyphSpacing(glyph.id)}
+                        className="px-2.5 py-1 text-[11px] font-medium bg-blue-50 hover:bg-blue-100 text-[#1D4ED8] border border-blue-200 rounded flex items-center gap-1 whitespace-nowrap"
+                      >
+                        <MoveHorizontal className="w-3 h-3" />
+                        <span>אזן מרווחים אופטית</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                <div className="aspect-[5/4] bg-white border border-zinc-200 rounded-xl p-3 relative shadow-xs select-none">
+                  <svg
+                    ref={metricsSvgRef}
+                    viewBox={`${metricsViewMinX} -980 ${metricsViewWidth} 1320`}
+                    onPointerDown={handleMetricsPointerDown}
+                    onPointerMove={handleMetricsPointerMove}
+                    onPointerUp={finishMetricsDrag}
+                    onPointerCancel={finishMetricsDrag}
+                    className="w-full h-full touch-none"
+                  >
+                    {/* Active Advance Box Highlight */}
+                    <rect
+                      x={0}
+                      y={-940}
+                      width={glyph.advanceWidth}
+                      height={1230}
+                      fill="rgba(37, 99, 235, 0.035)"
+                      pointerEvents="none"
+                    />
+
+                    {/* Ascender +880 -> -880 */}
+                    <line
+                      x1={metricsViewMinX}
+                      y1={-880}
+                      x2={metricsViewMinX + metricsViewWidth}
+                      y2={-880}
+                      stroke="#93C5FD"
+                      strokeWidth={3.5}
+                      strokeDasharray="10 8"
+                    />
+                    <text x={metricsViewMinX + 14} y={-896} fontSize="28" fill="#2563EB">
+                      Ascender (880) — ל׳
+                    </text>
+
+                    {/* Cap-Height */}
+                    <line
+                      x1={metricsViewMinX}
+                      y1={-activeSmooth.targetCapHeight}
+                      x2={metricsViewMinX + metricsViewWidth}
+                      y2={-activeSmooth.targetCapHeight}
+                      stroke="#2563EB"
+                      strokeWidth={3.5}
+                      strokeDasharray="14 6"
+                      opacity={0.7}
+                    />
+                    <text
+                      x={metricsViewMinX + 14}
+                      y={-activeSmooth.targetCapHeight - 12}
+                      fontSize="28"
+                      fill="#1D4ED8"
+                    >
+                      גג השורה ({activeSmooth.targetCapHeight}) — י׳ מתחילה מכאן
+                    </text>
+
+                    {/* Baseline 0 */}
+                    <line
+                      x1={metricsViewMinX}
+                      y1={0}
+                      x2={metricsViewMinX + metricsViewWidth}
+                      y2={0}
+                      stroke="#16A34A"
+                      strokeWidth={5.5}
+                    />
+                    <text x={metricsViewMinX + 14} y={36} fontSize="28" fill="#15803D">
+                      Baseline (0) — קו השורה
+                    </text>
+
+                    {/* Descender -220 -> +220 */}
+                    <line
+                      x1={metricsViewMinX}
+                      y1={220}
+                      x2={metricsViewMinX + metricsViewWidth}
+                      y2={220}
+                      stroke="#FCA5A5"
+                      strokeWidth={3.5}
+                      strokeDasharray="10 8"
+                    />
+                    <text x={metricsViewMinX + 14} y={258} fontSize="28" fill="#DC2626">
+                      Descender (-220) — ק׳ ך׳ ן׳ ף׳ ץ׳
+                    </text>
+
+                    {/* Visual Left Neighbor Ghost Glyph */}
+                    {neighborPreview.visualLeftGlyph && (
+                      <g
+                        transform={`translate(${neighborPreview.leftOffsetX}, 0) scale(1, -1)`}
+                        opacity={0.34}
+                        pointerEvents="none"
+                      >
+                        <path
+                          d={neighborPreview.visualLeftGlyph.fontPathD}
+                          fill="#52525B"
+                          fillRule="evenodd"
+                        />
+                      </g>
+                    )}
+
+                    {/* Visual Right Neighbor Ghost Glyph */}
+                    {neighborPreview.visualRightGlyph && (
+                      <g
+                        transform={`translate(${neighborPreview.rightOffsetX}, 0) scale(1, -1)`}
+                        opacity={0.34}
+                        pointerEvents="none"
+                      >
+                        <path
+                          d={neighborPreview.visualRightGlyph.fontPathD}
+                          fill="#52525B"
+                          fillRule="evenodd"
+                        />
+                      </g>
+                    )}
+
+                    {/* Active Glyph (Draggable body: horizontal placement & vertical alignment) */}
+                    <g transform="scale(1, -1)" className="cursor-move">
+                      <path
+                        d={glyph.fontPathD}
+                        fill="rgba(9, 9, 11, 0.9)"
+                        stroke="#2563EB"
+                        strokeWidth={5}
+                        fillRule="evenodd"
+                      />
+                    </g>
+
+                    {/* Left Margin Boundary Wall (Draggable LSB) */}
+                    <g className="cursor-ew-resize">
+                      <line x1={0} y1={-940} x2={0} y2={290} stroke="#2563EB" strokeWidth={5} />
+                      <rect x={-16} y={-440} width={32} height={90} rx={8} fill="#2563EB" />
+                      <text
+                        x={0}
+                        y={-950}
+                        textAnchor="middle"
+                        fontSize="26"
+                        fontWeight="bold"
+                        fill="#1D4ED8"
+                      >
+                        שמאל: {Math.round(glyph.leftSideBearing)}
+                      </text>
+                    </g>
+
+                    {/* Right Margin Boundary Wall (Draggable RSB / AdvanceWidth) */}
+                    <g className="cursor-ew-resize">
+                      <line
+                        x1={glyph.advanceWidth}
+                        y1={-940}
+                        x2={glyph.advanceWidth}
+                        y2={290}
+                        stroke="#2563EB"
+                        strokeWidth={5}
+                      />
+                      <rect
+                        x={glyph.advanceWidth - 16}
+                        y={-440}
+                        width={32}
+                        height={90}
+                        rx={8}
+                        fill="#2563EB"
+                      />
+                      <text
+                        x={glyph.advanceWidth}
+                        y={-950}
+                        textAnchor="middle"
+                        fontSize="26"
+                        fontWeight="bold"
+                        fill="#1D4ED8"
+                      >
+                        ימין: {effectiveRightSideBearing}
+                      </text>
+                    </g>
+                  </svg>
+                </div>
+
+                <p className="text-xs text-zinc-600 text-center">
+                  גרור את גוף האות להזזתה בגובה ובמיקום, או גרור את הקווים הכחולים בצדדים לקביעת הרווח מימין ומשמאל.
+                </p>
+              </div>
+            )}
+
+            {canvasMode === 'split' && (
+              <div className="w-full max-w-[440px] space-y-4">
+                <div className="aspect-square bg-white border border-zinc-200 rounded-xl relative overflow-hidden select-none shadow-xs">
+                  <div className="absolute inset-0 p-6 flex items-center justify-center vector-grid-bg">
+                    <svg viewBox={`0 0 ${padW} ${padH}`} className="w-full h-full">
+                      <path d={glyph.smoothSvgPath} fill="#09090B" fillRule="evenodd" />
+                    </svg>
+                  </div>
+
+                  <div
+                    className="absolute inset-0 p-6 flex items-center justify-center raster-checker-bg"
+                    style={{ clipPath: `inset(0 ${100 - splitPercent}% 0 0)` }}
+                  >
+                    <img
+                      src={glyph.rawPreviewDataUrl || glyph.previewDataUrl}
+                      alt="מקור לפני ניקוי"
+                      className="w-full h-full object-contain"
+                    />
+                  </div>
+
+                  <div
+                    className="absolute top-0 bottom-0 w-0.5 bg-[#2563EB] pointer-events-none"
+                    style={{ left: `${splitPercent}%` }}
+                  />
+
+                  <span className="absolute top-2.5 left-2.5 text-[11px] font-medium bg-white/90 px-2 py-0.5 rounded border border-zinc-200 text-zinc-700">
+                    מקור מטושטש
+                  </span>
+                  <span className="absolute top-2.5 right-2.5 text-[11px] font-medium bg-white/90 px-2 py-0.5 rounded border border-zinc-200 text-[#1D4ED8]">
+                    וקטור מוחלק
+                  </span>
+                </div>
+
+                <label className="block space-y-1">
+                  <div className="flex justify-between text-xs text-zinc-600">
+                    <span>גרור להשוואה בין המקור המטושטש לווקטור הנקי</span>
+                    <span className="font-mono tabular-nums">{splitPercent}%</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0}
+                    max={100}
+                    value={splitPercent}
+                    onChange={(e) => setSplitPercent(Number(e.target.value))}
+                    className="w-full accent-[#2563EB]"
+                  />
+                </label>
+              </div>
+            )}
+
+            {canvasMode === 'overlay' && (
+              <div className="w-full max-w-[440px] aspect-square bg-white border border-zinc-200 rounded-xl p-6 relative flex items-center justify-center shadow-xs">
+                <svg viewBox={`0 0 ${padW} ${padH}`} className="w-full h-full">
+                  <path
+                    d={glyph.rawSvgPath}
+                    fill="none"
+                    stroke="#DC2626"
+                    strokeWidth={nodeStroke * 1.1}
+                    strokeDasharray="2.5 2"
+                    opacity={0.75}
+                  />
+                  <path
+                    d={glyph.smoothSvgPath}
+                    fill="rgba(37, 99, 235, 0.14)"
+                    stroke="#2563EB"
+                    strokeWidth={nodeStroke * 1.5}
+                    fillRule="evenodd"
+                  />
+                </svg>
+                <div className="absolute bottom-3 left-3 right-3 flex items-center justify-between text-[11px] text-zinc-600">
+                  <span>אדום מקווקו = קו גולמי רועד · כחול = קו מוחלק ללא גבשושים</span>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Per-Glyph Improvement, Metrics, Sidebearings & Smoothing Controls */}
+          <div className="p-5 space-y-4 bg-white">
+            {glyph.hasSelfIntersection && (
+              <div className="px-3 py-2 bg-amber-50 border border-amber-200 rounded-lg text-xs text-amber-900 flex items-center gap-2">
+                <AlertTriangle className="w-4 h-4 shrink-0 text-amber-600" />
+                <span>
+                  זוהתה הצטלבות עצמית בקונטור ({glyph.selfIntersectionCount || 1}). הפעל החלקה או הזז נקודה חופפת.
+                </span>
+              </div>
+            )}
+
+            {/* Character & Box Split / Merge */}
+            <div className="space-y-2.5">
+              <div className="grid grid-cols-2 gap-3">
+                <label className="block space-y-1">
+                  <span className="text-xs text-zinc-600">תו משויך</span>
+                  <input
+                    type="text"
+                    maxLength={2}
+                    value={glyph.char}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      const cp = val.codePointAt(0) ?? glyph.unicode;
+                      onUpdateGlyph(glyph.id, {
+                        char: val,
+                        unicode: cp,
+                        name: `uni${cp.toString(16).toUpperCase().padStart(4, '0')}`,
+                      });
+                    }}
+                    className="w-full px-3 py-1.5 text-base font-bold border border-zinc-200 rounded-lg focus:outline-none focus:border-[#2563EB]"
+                  />
+                </label>
+                <label className="block space-y-1">
+                  <span className="text-xs text-zinc-600">כלול בפונט</span>
+                  <button
+                    type="button"
+                    onClick={() => onUpdateGlyph(glyph.id, { enabled: !glyph.enabled })}
+                    className={`w-full py-2 px-3 text-xs font-medium rounded-lg border transition-colors ${
+                      glyph.enabled
+                        ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                        : 'border-zinc-200 bg-zinc-50 text-zinc-600'
+                    }`}
+                  >
+                    {glyph.enabled ? 'פעיל בפונט' : 'מוחרג מייצוא'}
+                  </button>
+                </label>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={applyExtraPolish}
+                  className="px-3 py-2 text-xs font-medium bg-[#2563EB] hover:bg-[#1D4ED8] text-white rounded-lg transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap"
+                >
+                  <Sparkles className="w-3.5 h-3.5" />
+                  <span>החלק ומרק אות זו</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onRemoveSmallContours(glyph.id)}
+                  className="px-3 py-2 text-xs font-medium border border-zinc-300 bg-white hover:bg-zinc-50 text-zinc-800 rounded-lg transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap"
+                >
+                  <Trash2 className="w-3.5 h-3.5 text-zinc-500" />
+                  <span>נקה כתמים זעירים</span>
+                </button>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  disabled={!canSplitGlyph}
+                  onClick={() => {
+                    if (splitGuideActive) {
+                      onSplitGlyph(glyph.id, manualSplitRatio);
+                    } else {
+                      setCanvasMode('outlines');
+                      setOutlineTool('split');
+                    }
+                  }}
+                  className={`px-2.5 py-2 text-xs font-medium border rounded-lg transition-colors flex items-center justify-center gap-1.5 disabled:opacity-40 whitespace-nowrap ${
+                    splitGuideActive
+                      ? 'border-amber-500 bg-amber-500 text-white'
+                      : 'border-amber-300 bg-amber-50/70 hover:bg-amber-100/70 text-amber-900'
+                  }`}
+                >
+                  <Scissors className="w-3.5 h-3.5" />
+                  <span>{splitGuideActive ? 'חתוך בקו האדום' : 'פצל שתי אותיות'}</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={!canMergeNext}
+                  onClick={() => onMergeWithNext(glyph.id)}
+                  className="px-2.5 py-2 text-xs font-medium border border-zinc-300 bg-white hover:bg-zinc-50 text-zinc-800 rounded-lg transition-colors flex items-center justify-center gap-1.5 disabled:opacity-40 whitespace-nowrap"
+                >
+                  <Merge className="w-3.5 h-3.5 text-zinc-500" />
+                  <span>אחד עם האות הבאה</span>
+                </button>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => onDeleteGlyph(glyph.id)}
+                className="w-full py-1.5 px-3 text-xs font-medium border border-red-200 bg-red-50/60 hover:bg-red-100/70 text-red-700 rounded-lg transition-colors flex items-center justify-center gap-1.5"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>מחק גליף מהפונט לצמיתות</span>
+              </button>
+            </div>
+
+            <hr className="border-zinc-200" />
+
+            {/* Vertical Alignment & Horizontal Spacing Controls */}
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between">
+                <h3 className="text-xs font-semibold text-zinc-900 flex items-center gap-1.5">
+                  <AlignVerticalJustifyCenter className="w-3.5 h-3.5 text-zinc-500" />
+                  <span>מיקום מדויק, גובה ורווחי צד</span>
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onUpdateGlyph(glyph.id, { verticalOffset: 0 });
+                    setCanvasMode('metrics');
+                  }}
+                  className="text-[11px] text-[#2563EB] hover:underline"
+                >
+                  אפס גובה
+                </button>
+              </div>
+
+              <div className="grid grid-cols-3 gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    onUpdateGlyph(glyph.id, {
+                      verticalOffset: computeBaselinePresetOffset('top'),
+                    });
+                    setCanvasMode('metrics');
+                  }}
+                  className="px-2 py-1.5 text-[11px] font-medium border border-zinc-200 hover:border-[#2563EB] hover:bg-blue-50/40 rounded-lg text-zinc-800 text-center"
+                >
+                  תלוי מלמעלה (י׳)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onUpdateGlyph(glyph.id, {
+                      verticalOffset: computeBaselinePresetOffset('baseline'),
+                    });
+                    setCanvasMode('metrics');
+                  }}
+                  className="px-2 py-1.5 text-[11px] font-medium border border-zinc-200 hover:border-[#2563EB] hover:bg-blue-50/40 rounded-lg text-zinc-800 text-center"
+                >
+                  יושב על השורה
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onUpdateGlyph(glyph.id, {
+                      verticalOffset: computeBaselinePresetOffset('descender'),
+                    });
+                    setCanvasMode('metrics');
+                  }}
+                  className="px-2 py-1.5 text-[11px] font-medium border border-zinc-200 hover:border-[#2563EB] hover:bg-blue-50/40 rounded-lg text-zinc-800 text-center"
+                >
+                  יורד למטה (ק׳ / ך׳)
+                </button>
+              </div>
+
+              {/* Independent Right & Left Sidebearings */}
+              <div className="space-y-2 border border-zinc-200 rounded-lg p-2.5 bg-zinc-50/70">
+                <label className="block space-y-1">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-medium text-zinc-800">רווח מימין לאות (RSB)</span>
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onUpdateGlyph(glyph.id, {
+                            rightSideBearing: Math.max(-80, effectiveRightSideBearing - 5),
+                          });
+                          setCanvasMode('metrics');
+                        }}
+                        className="px-1.5 py-0.5 rounded border border-zinc-300 bg-white hover:bg-zinc-100"
+                      >
+                        <Minus className="w-3 h-3" />
+                      </button>
+                      <span className="font-mono tabular-nums text-zinc-900 min-w-[44px] text-center">
+                        {effectiveRightSideBearing}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onUpdateGlyph(glyph.id, {
+                            rightSideBearing: Math.min(350, effectiveRightSideBearing + 5),
+                          });
+                          setCanvasMode('metrics');
+                        }}
+                        className="px-1.5 py-0.5 rounded border border-zinc-300 bg-white hover:bg-zinc-100"
+                      >
+                        <Plus className="w-3 h-3" />
+                      </button>
+                    </div>
+                  </div>
+                  <input
+                    type="range"
+                    min={-80}
+                    max={300}
+                    step={4}
+                    value={effectiveRightSideBearing}
+                    onChange={(e) => {
+                      onUpdateGlyph(glyph.id, { rightSideBearing: Number(e.target.value) });
+                      setCanvasMode('metrics');
+                    }}
+                    className="w-full accent-[#2563EB]"
+                  />
+                </label>
+
+                <label className="block space-y-1">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-medium text-zinc-800">רווח משמאל לאות (LSB)</span>
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onUpdateGlyph(glyph.id, {
+                            leftSideBearing: Math.max(-80, Math.round(glyph.leftSideBearing) - 5),
+                          });
+                          setCanvasMode('metrics');
+                        }}
+                        className="px-1.5 py-0.5 rounded border border-zinc-300 bg-white hover:bg-zinc-100"
+                      >
+                        <Minus className="w-3 h-3" />
+                      </button>
+                      <span className="font-mono tabular-nums text-zinc-900 min-w-[44px] text-center">
+                        {Math.round(glyph.leftSideBearing)}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onUpdateGlyph(glyph.id, {
+                            leftSideBearing: Math.min(350, Math.round(glyph.leftSideBearing) + 5),
+                          });
+                          setCanvasMode('metrics');
+                        }}
+                        className="px-1.5 py-0.5 rounded border border-zinc-300 bg-white hover:bg-zinc-100"
+                      >
+                        <Plus className="w-3 h-3" />
+                      </button>
+                    </div>
+                  </div>
+                  <input
+                    type="range"
+                    min={-80}
+                    max={300}
+                    step={4}
+                    value={Math.round(glyph.leftSideBearing)}
+                    onChange={(e) => {
+                      onUpdateGlyph(glyph.id, { leftSideBearing: Number(e.target.value) });
+                      setCanvasMode('metrics');
+                    }}
+                    className="w-full accent-[#2563EB]"
+                  />
+                </label>
+              </div>
+
+              <div className="space-y-1.5 border border-zinc-200 rounded-lg p-2.5 bg-zinc-50/70">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-medium text-zinc-800">גודל אות זו</span>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onUpdateGlyph(glyph.id, {
+                          scalePercent: Math.max(40, (glyph.scalePercent || 100) - 5),
+                        });
+                        setCanvasMode('metrics');
+                      }}
+                      className="px-1.5 py-0.5 rounded border border-zinc-300 bg-white hover:bg-zinc-100 text-zinc-700"
+                    >
+                      <Minus className="w-3 h-3" />
+                    </button>
+                    <span className="font-mono tabular-nums text-zinc-900 min-w-[40px] text-center">
+                      {glyph.scalePercent || 100}%
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onUpdateGlyph(glyph.id, {
+                          scalePercent: Math.min(180, (glyph.scalePercent || 100) + 5),
+                        });
+                        setCanvasMode('metrics');
+                      }}
+                      className="px-1.5 py-0.5 rounded border border-zinc-300 bg-white hover:bg-zinc-100 text-zinc-700"
+                    >
+                      <Plus className="w-3 h-3" />
+                    </button>
+                    {(glyph.scalePercent || 100) !== 100 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onUpdateGlyph(glyph.id, { scalePercent: 100 });
+                          setCanvasMode('metrics');
+                        }}
+                        className="text-[11px] text-[#2563EB] hover:underline mr-1"
+                      >
+                        אפס
+                      </button>
+                    )}
+                  </div>
+                </div>
+                <input
+                  type="range"
+                  min={40}
+                  max={180}
+                  step={2}
+                  value={glyph.scalePercent || 100}
+                  onChange={(e) => {
+                    onUpdateGlyph(glyph.id, { scalePercent: Number(e.target.value) });
+                    setCanvasMode('metrics');
+                  }}
+                  className="w-full accent-[#2563EB]"
+                />
+              </div>
+
+              <label className="block space-y-1">
+                <div className="flex justify-between text-xs">
+                  <span className="text-zinc-600">היסט אנכי בשורה (גובה)</span>
+                  <span className="font-mono tabular-nums text-zinc-500" dir="ltr">
+                    {glyph.verticalOffset >= 0 ? `+${glyph.verticalOffset}` : glyph.verticalOffset}{' '}
+                    UPM
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={-350}
+                  max={450}
+                  step={5}
+                  value={glyph.verticalOffset}
+                  onChange={(e) => {
+                    onUpdateGlyph(glyph.id, { verticalOffset: Number(e.target.value) });
+                    if (canvasMode === 'outlines') setCanvasMode('metrics');
+                  }}
+                  className="w-full accent-[#2563EB]"
+                />
+              </label>
+            </div>
+
+            <hr className="border-zinc-200" />
+
+            {/* Per-Glyph Smoothing Sliders */}
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between">
+                <h3 className="text-xs font-semibold text-zinc-900 flex items-center gap-1.5">
+                  <SlidersHorizontal className="w-3.5 h-3.5 text-zinc-500" />
+                  <span>כוונון החלקה לאות זו</span>
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => onRetraceSingleGlyph(glyph.id, globalSmooth)}
+                  className="text-[11px] text-zinc-500 hover:text-zinc-900 flex items-center gap-1"
+                >
+                  <RotateCcw className="w-3 h-3" />
+                  <span>אפס לכללי</span>
+                </button>
+              </div>
+
+              <label className="block space-y-1">
+                <div className="flex justify-between text-xs">
+                  <span className="text-zinc-700">החלקת גבשושים</span>
+                  <span className="font-mono tabular-nums text-zinc-500">
+                    {activeSmooth.curveSimplifyTolerance.toFixed(1)}px
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={0}
+                  max={6}
+                  step={0.2}
+                  value={activeSmooth.curveSimplifyTolerance}
+                  onChange={(e) =>
+                    updateLocalSmooth({ curveSimplifyTolerance: Number(e.target.value) })
+                  }
+                  className="w-full accent-[#2563EB]"
+                />
+              </label>
+
+              <label className="block space-y-1">
+                <div className="flex justify-between text-xs">
+                  <span className="text-zinc-700">רכות פינות (AlphaMax)</span>
+                  <span className="font-mono tabular-nums text-zinc-500">
+                    {activeSmooth.alphaMax.toFixed(2)}
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={0.2}
+                  max={1.33}
+                  step={0.05}
+                  value={activeSmooth.alphaMax}
+                  onChange={(e) => updateLocalSmooth({ alphaMax: Number(e.target.value) })}
+                  className="w-full accent-[#2563EB]"
+                />
+              </label>
+
+              <label className="block space-y-1">
+                <div className="flex justify-between text-xs">
+                  <span className="text-zinc-700">סינון לכלוך (TurdSize)</span>
+                  <span className="font-mono tabular-nums text-zinc-500">
+                    {activeSmooth.turdSize}
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={2}
+                  max={80}
+                  step={2}
+                  value={activeSmooth.turdSize}
+                  onChange={(e) => updateLocalSmooth({ turdSize: Number(e.target.value) })}
+                  className="w-full accent-[#2563EB]"
+                />
+              </label>
+
+              <label className="block space-y-1">
+                <div className="flex justify-between text-xs">
+                  <span className="text-zinc-700">יישור קווים ישרים</span>
+                  <span className="font-mono tabular-nums text-zinc-500">
+                    {activeSmooth.straightenThresholdDeg.toFixed(1)}°
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={0}
+                  max={6}
+                  step={0.5}
+                  value={activeSmooth.straightenThresholdDeg}
+                  onChange={(e) =>
+                    updateLocalSmooth({ straightenThresholdDeg: Number(e.target.value) })
+                  }
+                  className="w-full accent-[#2563EB]"
+                />
+              </label>
+
+              <button
+                type="button"
+                onClick={() => onApplySmoothToAll(activeSmooth)}
+                className="w-full py-1.5 text-xs font-medium text-[#2563EB] hover:bg-blue-50 border border-blue-200 rounded-lg transition-colors"
+              >
+                החל כוונון זה על כל האותיות
+              </button>
+            </div>
+
+            <hr className="border-zinc-200" />
+
+            {/* Sub-Contours List */}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-semibold text-zinc-800 flex items-center gap-1.5">
+                  <Layers className="w-3.5 h-3.5 text-zinc-500" />
+                  <span>צורות פנימיות וקווי מתאר ({glyph.contours.length})</span>
+                </span>
+              </div>
+              <div className="max-h-36 overflow-y-auto divide-y divide-zinc-100 border border-zinc-200 rounded-lg">
+                {glyph.contours.map((c, idx) => (
+                  <div
+                    key={c.id}
+                    onMouseEnter={() => setHoveredContourId(c.id)}
+                    onMouseLeave={() => setHoveredContourId(null)}
+                    className={`w-full px-3 py-1.5 text-xs flex items-center justify-between hover:bg-zinc-50 transition-colors ${
+                      !c.enabled ? 'opacity-55 text-red-600' : 'text-zinc-800'
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => onToggleContour(glyph.id, c.id)}
+                      className={`flex-1 flex items-center justify-between text-right pl-2 ${
+                        !c.enabled ? 'line-through' : ''
+                      }`}
+                    >
+                      <span className="font-mono tabular-nums">
+                        צורה {idx + 1} · {c.nodeCount} מקטעים
+                      </span>
+                      <span className="flex items-center gap-1 text-[11px]">
+                        {c.enabled ? (
+                          <>
+                            <Check className="w-3.5 h-3.5 text-emerald-600" />
+                            <span>פעיל</span>
+                          </>
+                        ) : (
+                          <>
+                            <Eye className="w-3.5 h-3.5 text-zinc-400" />
+                            <span>מוסתר</span>
+                          </>
+                        )}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        pushContourUndoAndApply(glyph.contours.filter((item) => item.id !== c.id))
+                      }
+                      className="p-1 text-zinc-400 hover:text-red-600 transition-colors shrink-0"
+                      title="מחק צורה לצמיתות ועדכן רוחב"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* Total Advance Width */}
+            <div className="space-y-2 pt-1">
+              <label className="block space-y-1">
+                <div className="flex justify-between text-xs">
+                  <span className="text-zinc-600">רוחב תיבת אות כולל (Advance)</span>
+                  <span className="font-mono tabular-nums text-zinc-500">
+                    {glyph.advanceWidth} UPM
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={140}
+                  max={1400}
+                  step={10}
+                  value={glyph.advanceWidth}
+                  onChange={(e) =>
+                    onUpdateGlyph(glyph.id, { advanceWidth: Number(e.target.value) })
+                  }
+                  className="w-full accent-[#2563EB]"
+                />
+              </label>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
