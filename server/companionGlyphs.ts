@@ -16,6 +16,45 @@ export interface MarkGlyphAttachment {
   markY: number;
 }
 
+function evalCubic1D(p0: number, p1: number, p2: number, p3: number, t: number): number {
+  const mt = 1 - t;
+  return mt * mt * mt * p0 + 3 * mt * mt * t * p1 + 3 * mt * t * t * p2 + t * t * t * p3;
+}
+
+function cubicExtremaT(p0: number, p1: number, p2: number, p3: number): number[] {
+  const a = 3 * (-p0 + 3 * p1 - 3 * p2 + p3);
+  const b = 6 * (p0 - 2 * p1 + p2);
+  const c = 3 * (p1 - p0);
+  const ts: number[] = [];
+  if (Math.abs(a) < 1e-9) {
+    if (Math.abs(b) > 1e-9) {
+      const t = -c / b;
+      if (t > 0 && t < 1) ts.push(t);
+    }
+    return ts;
+  }
+  const disc = b * b - 4 * a * c;
+  if (disc < 0) return ts;
+  const sq = Math.sqrt(disc);
+  const t1 = (-b + sq) / (2 * a);
+  const t2 = (-b - sq) / (2 * a);
+  if (t1 > 0 && t1 < 1) ts.push(t1);
+  if (t2 > 0 && t2 < 1 && Math.abs(t2 - t1) > 1e-9) ts.push(t2);
+  return ts;
+}
+
+function evalQuad1D(p0: number, p1: number, p2: number, t: number): number {
+  const mt = 1 - t;
+  return mt * mt * p0 + 2 * mt * t * p1 + t * t * p2;
+}
+
+function quadExtremaT(p0: number, p1: number, p2: number): number[] {
+  const denom = p0 - 2 * p1 + p2;
+  if (Math.abs(denom) < 1e-9) return [];
+  const t = (p0 - p1) / denom;
+  return t > 0 && t < 1 ? [t] : [];
+}
+
 function measureFontPathBounds(fontPathD: string): {
   minX: number;
   minY: number;
@@ -38,6 +77,8 @@ function measureFontPathBounds(fontPathD: string): {
   let cmd = '';
   let cx = 0;
   let cy = 0;
+  let sx = 0;
+  let sy = 0;
 
   const track = (x: number, y: number) => {
     if (!Number.isFinite(x) || !Number.isFinite(y)) return;
@@ -52,13 +93,23 @@ function measureFontPathBounds(fontPathD: string): {
     if (/^[a-zA-Z]$/.test(t)) {
       cmd = t;
       i++;
-      if (cmd === 'Z' || cmd === 'z') continue;
+      if (cmd === 'Z' || cmd === 'z') {
+        cx = sx;
+        cy = sy;
+        continue;
+      }
     }
-    if (cmd === 'M' || cmd === 'L') {
+    if (cmd === 'M') {
+      cx = Number(tokens[i++]);
+      cy = Number(tokens[i++]);
+      sx = cx;
+      sy = cy;
+      track(cx, cy);
+      cmd = 'L';
+    } else if (cmd === 'L') {
       cx = Number(tokens[i++]);
       cy = Number(tokens[i++]);
       track(cx, cy);
-      if (cmd === 'M') cmd = 'L';
     } else if (cmd === 'H') {
       cx = Number(tokens[i++]);
       track(cx, cy);
@@ -66,22 +117,35 @@ function measureFontPathBounds(fontPathD: string): {
       cy = Number(tokens[i++]);
       track(cx, cy);
     } else if (cmd === 'C') {
+      const p0x = cx;
+      const p0y = cy;
       const x1 = Number(tokens[i++]);
       const y1 = Number(tokens[i++]);
       const x2 = Number(tokens[i++]);
       const y2 = Number(tokens[i++]);
       cx = Number(tokens[i++]);
       cy = Number(tokens[i++]);
-      track(x1, y1);
-      track(x2, y2);
       track(cx, cy);
+      for (const et of cubicExtremaT(p0x, x1, x2, cx)) {
+        track(evalCubic1D(p0x, x1, x2, cx, et), evalCubic1D(p0y, y1, y2, cy, et));
+      }
+      for (const et of cubicExtremaT(p0y, y1, y2, cy)) {
+        track(evalCubic1D(p0x, x1, x2, cx, et), evalCubic1D(p0y, y1, y2, cy, et));
+      }
     } else if (cmd === 'Q') {
+      const p0x = cx;
+      const p0y = cy;
       const x1 = Number(tokens[i++]);
       const y1 = Number(tokens[i++]);
       cx = Number(tokens[i++]);
       cy = Number(tokens[i++]);
-      track(x1, y1);
       track(cx, cy);
+      for (const et of quadExtremaT(p0x, x1, cx)) {
+        track(evalQuad1D(p0x, x1, cx, et), evalQuad1D(p0y, y1, cy, et));
+      }
+      for (const et of quadExtremaT(p0y, y1, cy)) {
+        track(evalQuad1D(p0x, x1, cx, et), evalQuad1D(p0y, y1, cy, et));
+      }
     } else {
       i++;
     }

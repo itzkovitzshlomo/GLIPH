@@ -29,6 +29,7 @@ import {
   ArrowLeft,
   ArrowRight,
   MoveHorizontal,
+  ChevronDown,
 } from 'lucide-react';
 import {
   addAnchorPointAtPosition,
@@ -156,6 +157,7 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
   const [contourHistory, setContourHistory] = useState<GlyphContour[][]>([]);
   const [manualSplitRatio, setManualSplitRatio] = useState(recommendedSplitRatio);
   const [contextSampleText, setContextSampleText] = useState('');
+  const [showAdvancedSmooth, setShowAdvancedSmooth] = useState(false);
 
   const outlineSvgRef = useRef<SVGSVGElement>(null);
   const metricsSvgRef = useRef<SVGSVGElement>(null);
@@ -213,16 +215,23 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
     );
   }, [editableNodes, selectedAnchor]);
 
+  const glyphFontBounds = useMemo(
+    () =>
+      glyph.fontPathD
+        ? measureSvgPathBounds(glyph.fontPathD)
+        : { minX: 0, minY: 0, maxX: 0, maxY: 0, valid: false },
+    [glyph.fontPathD]
+  );
+
   const effectiveRightSideBearing = useMemo(() => {
     if (typeof glyph.rightSideBearing === 'number' && Number.isFinite(glyph.rightSideBearing)) {
       return Math.round(glyph.rightSideBearing);
     }
-    const bounds = glyph.fontPathD ? measureSvgPathBounds(glyph.fontPathD) : null;
-    if (bounds && bounds.valid) {
-      return Math.round(glyph.advanceWidth - bounds.maxX);
+    if (glyphFontBounds.valid) {
+      return Math.round(glyph.advanceWidth - glyphFontBounds.maxX);
     }
     return Math.max(20, Math.round(glyph.leftSideBearing));
-  }, [glyph.rightSideBearing, glyph.fontPathD, glyph.advanceWidth, glyph.leftSideBearing]);
+  }, [glyph.rightSideBearing, glyphFontBounds, glyph.advanceWidth, glyph.leftSideBearing]);
 
   const nodeStroke = Math.max(0.55, padW / 145 / Math.sqrt(outlineZoom));
   const nodeRadius = Math.max(0.95, padW / 80 / Math.sqrt(outlineZoom));
@@ -637,9 +646,15 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
     };
   }, [allGlyphs, glyph, direction, contextSampleText]);
 
-  const metricsLeftBound = Math.min(-260, neighborPreview.leftOffsetX - 60);
+  const metricsLeftBound = Math.min(
+    -260,
+    Math.floor(glyph.leftSideBearing) - 100,
+    glyphFontBounds.valid ? Math.floor(glyphFontBounds.minX) - 80 : -260,
+    neighborPreview.leftOffsetX - 60
+  );
   const metricsRightBound = Math.max(
     glyph.advanceWidth + 260,
+    glyphFontBounds.valid ? Math.ceil(glyphFontBounds.maxX) + 80 : glyph.advanceWidth + 260,
     neighborPreview.rightOffsetX + (neighborPreview.visualRightGlyph?.advanceWidth ?? 0) + 60
   );
   const metricsViewMinX = metricsLeftBound;
@@ -675,7 +690,12 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
       return;
     }
 
-    if (pt.x >= 0 && pt.x <= glyph.advanceWidth) {
+    const bodyMinX = Math.min(0, glyphFontBounds.valid ? glyphFontBounds.minX - 24 : 0);
+    const bodyMaxX = Math.max(
+      glyph.advanceWidth,
+      glyphFontBounds.valid ? glyphFontBounds.maxX + 24 : glyph.advanceWidth
+    );
+    if (pt.x >= bodyMinX && pt.x <= bodyMaxX) {
       e.preventDefault();
       e.currentTarget.setPointerCapture(e.pointerId);
       activeMetricsDragRef.current = {
@@ -698,7 +718,7 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
     if (drag.kind === 'leftWall') {
       const dx = pt.x - drag.startSvgX;
       // Moving left wall left (negative dx) widens leftSideBearing
-      const nextLsb = Math.max(-80, Math.min(350, Math.round(drag.initLsb - dx)));
+      const nextLsb = Math.max(-280, Math.min(400, Math.round(drag.initLsb - dx)));
       onUpdateGlyph(glyph.id, {
         leftSideBearing: nextLsb,
         rightSideBearing: effectiveRightSideBearing,
@@ -709,7 +729,7 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
     if (drag.kind === 'rightWall') {
       const dx = pt.x - drag.startSvgX;
       // Moving right wall right (positive dx) widens rightSideBearing
-      const nextRsb = Math.max(-80, Math.min(350, Math.round(drag.initRsb + dx)));
+      const nextRsb = Math.max(-280, Math.min(400, Math.round(drag.initRsb + dx)));
       onUpdateGlyph(glyph.id, {
         leftSideBearing: glyph.leftSideBearing,
         rightSideBearing: nextRsb,
@@ -723,11 +743,11 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
       // SVG Y is negated vs Y-up font coordinates -> dragging up (negative dy) increases verticalOffset
       const nextV = Math.max(-350, Math.min(450, drag.initVerticalOffset - dy));
       // Moving glyph inside its advance box preserves total width while shifting LSB <-> RSB
-      const maxShift = Math.max(0, Math.min(250, drag.initLsb + drag.initRsb));
-      const clampedDelta = Math.max(-drag.initLsb - 40, Math.min(drag.initRsb + 40, dx));
-      const nextLsb = Math.max(-80, Math.min(350, drag.initLsb + clampedDelta));
-      const nextRsb = Math.max(-80, Math.min(350, drag.initLsb + drag.initRsb - nextLsb));
-      void maxShift;
+      const totalBearings = drag.initLsb + drag.initRsb;
+      const minLsb = Math.max(-280, totalBearings - 400);
+      const maxLsb = Math.min(400, totalBearings + 280);
+      const nextLsb = Math.max(minLsb, Math.min(maxLsb, Math.round(drag.initLsb + dx)));
+      const nextRsb = totalBearings - nextLsb;
       onUpdateGlyph(glyph.id, {
         leftSideBearing: nextLsb,
         rightSideBearing: nextRsb,
@@ -774,12 +794,10 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
             </div>
             <div>
               <h2 className="text-sm font-semibold text-zinc-900">
-                עורך וקטור, נקודות בסיס ומיקום — תו &quot;{glyph.char}&quot;
+                עורך האות &quot;{glyph.char}&quot;
               </h2>
               <p className="text-xs text-zinc-500 font-mono tabular-nums">
-                {glyph.name} · U+{glyph.unicode.toString(16).toUpperCase().padStart(4, '0')} ·{' '}
-                {editableNodes.length} נקודות · {glyph.contours.length} צורות
-                {glyph.strokeWeightPx ? ` · עובי ${glyph.strokeWeightPx.toFixed(1)}px` : ''}
+                {glyph.name} · {editableNodes.length} נקודות · {glyph.contours.length} צורות
               </p>
             </div>
           </div>
@@ -793,7 +811,7 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
                   canvasMode === 'outlines' ? 'bg-white text-zinc-900 shadow-xs' : 'text-zinc-600'
                 }`}
               >
-                נקודות וידיות (Illustrator)
+                נקודות וקווים
               </button>
               <button
                 type="button"
@@ -802,7 +820,7 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
                   canvasMode === 'metrics' ? 'bg-white text-zinc-900 shadow-xs' : 'text-zinc-600'
                 }`}
               >
-                מיקום, גובה ורווחים
+                מיקום ורווחים בשורה
               </button>
               <button
                 type="button"
@@ -820,7 +838,7 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
                   canvasMode === 'overlay' ? 'bg-white text-zinc-900 shadow-xs' : 'text-zinc-600'
                 }`}
               >
-                גולמי מול מוחלק
+                גולמי מול חלק
               </button>
             </div>
 
@@ -854,7 +872,7 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
                       }`}
                     >
                       <MousePointer2 className="w-3.5 h-3.5" />
-                      <span>הזז נקודות וידיות</span>
+                      <span>הזז נקודות</span>
                     </button>
                     <button
                       type="button"
@@ -866,7 +884,7 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
                       }`}
                     >
                       <PlusCircle className="w-3.5 h-3.5" />
-                      <span>+ הוסף נקודה</span>
+                      <span>הוסף נקודה</span>
                     </button>
                     <button
                       type="button"
@@ -1246,18 +1264,18 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
                     )}
                   </svg>
 
-                  <div className="pointer-events-none absolute bottom-2 left-3 right-3 text-[11px] text-zinc-500 bg-white/85 px-2 py-0.5 rounded border border-zinc-200/70">
+                  <div className="pointer-events-none absolute bottom-2 left-3 right-3 text-[11px] text-zinc-600 bg-white/90 px-2.5 py-1 rounded border border-zinc-200/80">
                     {splitGuideActive
                       ? 'לחץ על האות במקום שבו תרצה להפריד בין שתי האותיות'
                       : outlineTool === 'moveNode'
-                      ? 'גרור ריבועי עוגן לשינוי הקו, או גרור עיגולים כחולים לעיצוב קימור בזייה (כמו אילוסטרייטור)'
+                      ? 'גרור נקודה או ידית עקומה · מקשי חצים להזזה מדויקת · Ctrl+Z לביטול'
                       : outlineTool === 'addAnchor'
-                      ? 'לחץ בדיוק על קו המתאר הכחול כדי להוסיף נקודת בסיס חדשה'
+                      ? 'לחץ על הקו הכחול כדי להוסיף נקודה חדשה'
                       : outlineTool === 'deleteContour'
-                      ? 'לחץ על צורה כדי למחוק אותה לצמיתות'
+                      ? 'לחץ על צורה כדי למחוק אותה'
                       : outlineTool === 'deleteAnchor'
-                      ? 'לחץ או גרור על נקודות בסיס להסרתן'
-                      : 'לחץ על קו מתאר כדי להסתיר או להחזיר צורה'}
+                      ? 'לחץ או גרור על נקודות מיותרות כדי למחוק אותן'
+                      : 'לחץ על צורה כדי להסתיר או להחזיר אותה'}
                   </div>
                 </div>
 
@@ -1838,15 +1856,15 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
 
               {/* Independent Right & Left Sidebearings */}
               <div className="space-y-2 border border-zinc-200 rounded-lg p-2.5 bg-zinc-50/70">
-                <label className="block space-y-1">
-                  <div className="flex items-center justify-between text-xs">
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between text-xs gap-1">
                     <span className="font-medium text-zinc-800">רווח מימין לאות (RSB)</span>
                     <div className="flex items-center gap-1">
                       <button
                         type="button"
                         onClick={() => {
                           onUpdateGlyph(glyph.id, {
-                            rightSideBearing: Math.max(-80, effectiveRightSideBearing - 5),
+                            rightSideBearing: Math.max(-280, effectiveRightSideBearing - 5),
                           });
                           setCanvasMode('metrics');
                         }}
@@ -1854,14 +1872,29 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
                       >
                         <Minus className="w-3 h-3" />
                       </button>
-                      <span className="font-mono tabular-nums text-zinc-900 min-w-[44px] text-center">
-                        {effectiveRightSideBearing}
-                      </span>
+                      <input
+                        type="number"
+                        min={-280}
+                        max={400}
+                        step={5}
+                        value={effectiveRightSideBearing}
+                        onChange={(e) => {
+                          const n = Number(e.target.value);
+                          if (!Number.isFinite(n)) return;
+                          onUpdateGlyph(glyph.id, {
+                            rightSideBearing: Math.max(-280, Math.min(400, Math.round(n))),
+                          });
+                          setCanvasMode('metrics');
+                        }}
+                        dir="ltr"
+                        className="w-14 px-1 py-0.5 rounded border border-zinc-200 bg-white text-center font-mono tabular-nums text-xs text-zinc-900 focus:outline-none focus:border-[#2563EB]"
+                        aria-label="רווח מימין לאות"
+                      />
                       <button
                         type="button"
                         onClick={() => {
                           onUpdateGlyph(glyph.id, {
-                            rightSideBearing: Math.min(350, effectiveRightSideBearing + 5),
+                            rightSideBearing: Math.min(400, effectiveRightSideBearing + 5),
                           });
                           setCanvasMode('metrics');
                         }}
@@ -1873,27 +1906,27 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
                   </div>
                   <input
                     type="range"
-                    min={-80}
-                    max={300}
-                    step={4}
-                    value={effectiveRightSideBearing}
+                    min={-280}
+                    max={400}
+                    step={2}
+                    value={Math.max(-280, Math.min(400, effectiveRightSideBearing))}
                     onChange={(e) => {
                       onUpdateGlyph(glyph.id, { rightSideBearing: Number(e.target.value) });
                       setCanvasMode('metrics');
                     }}
                     className="w-full accent-[#2563EB]"
                   />
-                </label>
+                </div>
 
-                <label className="block space-y-1">
-                  <div className="flex items-center justify-between text-xs">
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between text-xs gap-1">
                     <span className="font-medium text-zinc-800">רווח משמאל לאות (LSB)</span>
                     <div className="flex items-center gap-1">
                       <button
                         type="button"
                         onClick={() => {
                           onUpdateGlyph(glyph.id, {
-                            leftSideBearing: Math.max(-80, Math.round(glyph.leftSideBearing) - 5),
+                            leftSideBearing: Math.max(-280, Math.round(glyph.leftSideBearing) - 5),
                           });
                           setCanvasMode('metrics');
                         }}
@@ -1901,14 +1934,29 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
                       >
                         <Minus className="w-3 h-3" />
                       </button>
-                      <span className="font-mono tabular-nums text-zinc-900 min-w-[44px] text-center">
-                        {Math.round(glyph.leftSideBearing)}
-                      </span>
+                      <input
+                        type="number"
+                        min={-280}
+                        max={400}
+                        step={5}
+                        value={Math.round(glyph.leftSideBearing)}
+                        onChange={(e) => {
+                          const n = Number(e.target.value);
+                          if (!Number.isFinite(n)) return;
+                          onUpdateGlyph(glyph.id, {
+                            leftSideBearing: Math.max(-280, Math.min(400, Math.round(n))),
+                          });
+                          setCanvasMode('metrics');
+                        }}
+                        dir="ltr"
+                        className="w-14 px-1 py-0.5 rounded border border-zinc-200 bg-white text-center font-mono tabular-nums text-xs text-zinc-900 focus:outline-none focus:border-[#2563EB]"
+                        aria-label="רווח משמאל לאות"
+                      />
                       <button
                         type="button"
                         onClick={() => {
                           onUpdateGlyph(glyph.id, {
-                            leftSideBearing: Math.min(350, Math.round(glyph.leftSideBearing) + 5),
+                            leftSideBearing: Math.min(400, Math.round(glyph.leftSideBearing) + 5),
                           });
                           setCanvasMode('metrics');
                         }}
@@ -1920,17 +1968,17 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
                   </div>
                   <input
                     type="range"
-                    min={-80}
-                    max={300}
-                    step={4}
-                    value={Math.round(glyph.leftSideBearing)}
+                    min={-280}
+                    max={400}
+                    step={2}
+                    value={Math.max(-280, Math.min(400, Math.round(glyph.leftSideBearing)))}
                     onChange={(e) => {
                       onUpdateGlyph(glyph.id, { leftSideBearing: Number(e.target.value) });
                       setCanvasMode('metrics');
                     }}
                     className="w-full accent-[#2563EB]"
                   />
-                </label>
+                </div>
               </div>
 
               <div className="space-y-1.5 border border-zinc-200 rounded-lg p-2.5 bg-zinc-50/70">
@@ -2017,188 +2065,199 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
 
             <hr className="border-zinc-200" />
 
-            {/* Per-Glyph Smoothing Sliders */}
-            <div className="space-y-2.5">
-              <div className="flex items-center justify-between">
-                <h3 className="text-xs font-semibold text-zinc-900 flex items-center gap-1.5">
-                  <SlidersHorizontal className="w-3.5 h-3.5 text-zinc-500" />
-                  <span>כוונון החלקה לאות זו</span>
-                </h3>
-                <button
-                  type="button"
-                  onClick={() => onRetraceSingleGlyph(glyph.id, globalSmooth)}
-                  className="text-[11px] text-zinc-500 hover:text-zinc-900 flex items-center gap-1"
-                >
-                  <RotateCcw className="w-3 h-3" />
-                  <span>אפס לכללי</span>
-                </button>
-              </div>
-
-              <label className="block space-y-1">
-                <div className="flex justify-between text-xs">
-                  <span className="text-zinc-700">החלקת גבשושים</span>
-                  <span className="font-mono tabular-nums text-zinc-500">
-                    {activeSmooth.curveSimplifyTolerance.toFixed(1)}px
-                  </span>
-                </div>
-                <input
-                  type="range"
-                  min={0}
-                  max={6}
-                  step={0.2}
-                  value={activeSmooth.curveSimplifyTolerance}
-                  onChange={(e) =>
-                    updateLocalSmooth({ curveSimplifyTolerance: Number(e.target.value) })
-                  }
-                  className="w-full accent-[#2563EB]"
-                />
-              </label>
-
-              <label className="block space-y-1">
-                <div className="flex justify-between text-xs">
-                  <span className="text-zinc-700">רכות פינות (AlphaMax)</span>
-                  <span className="font-mono tabular-nums text-zinc-500">
-                    {activeSmooth.alphaMax.toFixed(2)}
-                  </span>
-                </div>
-                <input
-                  type="range"
-                  min={0.2}
-                  max={1.33}
-                  step={0.05}
-                  value={activeSmooth.alphaMax}
-                  onChange={(e) => updateLocalSmooth({ alphaMax: Number(e.target.value) })}
-                  className="w-full accent-[#2563EB]"
-                />
-              </label>
-
-              <label className="block space-y-1">
-                <div className="flex justify-between text-xs">
-                  <span className="text-zinc-700">סינון לכלוך (TurdSize)</span>
-                  <span className="font-mono tabular-nums text-zinc-500">
-                    {activeSmooth.turdSize}
-                  </span>
-                </div>
-                <input
-                  type="range"
-                  min={2}
-                  max={80}
-                  step={2}
-                  value={activeSmooth.turdSize}
-                  onChange={(e) => updateLocalSmooth({ turdSize: Number(e.target.value) })}
-                  className="w-full accent-[#2563EB]"
-                />
-              </label>
-
-              <label className="block space-y-1">
-                <div className="flex justify-between text-xs">
-                  <span className="text-zinc-700">יישור קווים ישרים</span>
-                  <span className="font-mono tabular-nums text-zinc-500">
-                    {activeSmooth.straightenThresholdDeg.toFixed(1)}°
-                  </span>
-                </div>
-                <input
-                  type="range"
-                  min={0}
-                  max={6}
-                  step={0.5}
-                  value={activeSmooth.straightenThresholdDeg}
-                  onChange={(e) =>
-                    updateLocalSmooth({ straightenThresholdDeg: Number(e.target.value) })
-                  }
-                  className="w-full accent-[#2563EB]"
-                />
-              </label>
-
+            {/* Collapsible Advanced Smoothing & Sub-Contours */}
+            <div className="space-y-3">
               <button
                 type="button"
-                onClick={() => onApplySmoothToAll(activeSmooth)}
-                className="w-full py-1.5 text-xs font-medium text-[#2563EB] hover:bg-blue-50 border border-blue-200 rounded-lg transition-colors"
+                onClick={() => setShowAdvancedSmooth((v) => !v)}
+                className="w-full flex items-center justify-between text-xs font-semibold text-zinc-700 hover:text-zinc-950 py-1 transition-colors"
               >
-                החל כוונון זה על כל האותיות
-              </button>
-            </div>
-
-            <hr className="border-zinc-200" />
-
-            {/* Sub-Contours List */}
-            <div className="space-y-2">
-              <div className="flex items-center justify-between text-xs">
-                <span className="font-semibold text-zinc-800 flex items-center gap-1.5">
-                  <Layers className="w-3.5 h-3.5 text-zinc-500" />
-                  <span>צורות פנימיות וקווי מתאר ({glyph.contours.length})</span>
+                <span className="flex items-center gap-1.5">
+                  <SlidersHorizontal className="w-3.5 h-3.5 text-zinc-500" />
+                  <span>החלקה מתקדמת וצורות פנימיות ({glyph.contours.length})</span>
                 </span>
-              </div>
-              <div className="max-h-36 overflow-y-auto divide-y divide-zinc-100 border border-zinc-200 rounded-lg">
-                {glyph.contours.map((c, idx) => (
-                  <div
-                    key={c.id}
-                    onMouseEnter={() => setHoveredContourId(c.id)}
-                    onMouseLeave={() => setHoveredContourId(null)}
-                    className={`w-full px-3 py-1.5 text-xs flex items-center justify-between hover:bg-zinc-50 transition-colors ${
-                      !c.enabled ? 'opacity-55 text-red-600' : 'text-zinc-800'
-                    }`}
-                  >
+                <ChevronDown
+                  className={`w-4 h-4 text-zinc-500 transition-transform ${
+                    showAdvancedSmooth ? 'rotate-180' : ''
+                  }`}
+                />
+              </button>
+
+              {showAdvancedSmooth && (
+                <div className="space-y-3 pt-1">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-medium text-zinc-800">כוונון החלקה לאות זו</span>
                     <button
                       type="button"
-                      onClick={() => onToggleContour(glyph.id, c.id)}
-                      className={`flex-1 flex items-center justify-between text-right pl-2 ${
-                        !c.enabled ? 'line-through' : ''
-                      }`}
+                      onClick={() => onRetraceSingleGlyph(glyph.id, globalSmooth)}
+                      className="text-[11px] text-zinc-500 hover:text-zinc-900 flex items-center gap-1"
                     >
-                      <span className="font-mono tabular-nums">
-                        צורה {idx + 1} · {c.nodeCount} מקטעים
-                      </span>
-                      <span className="flex items-center gap-1 text-[11px]">
-                        {c.enabled ? (
-                          <>
-                            <Check className="w-3.5 h-3.5 text-emerald-600" />
-                            <span>פעיל</span>
-                          </>
-                        ) : (
-                          <>
-                            <Eye className="w-3.5 h-3.5 text-zinc-400" />
-                            <span>מוסתר</span>
-                          </>
-                        )}
-                      </span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        pushContourUndoAndApply(glyph.contours.filter((item) => item.id !== c.id))
-                      }
-                      className="p-1 text-zinc-400 hover:text-red-600 transition-colors shrink-0"
-                      title="מחק צורה לצמיתות ועדכן רוחב"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
+                      <RotateCcw className="w-3 h-3" />
+                      <span>אפס לכללי</span>
                     </button>
                   </div>
-                ))}
-              </div>
-            </div>
 
-            {/* Total Advance Width */}
-            <div className="space-y-2 pt-1">
-              <label className="block space-y-1">
-                <div className="flex justify-between text-xs">
-                  <span className="text-zinc-600">רוחב תיבת אות כולל (Advance)</span>
-                  <span className="font-mono tabular-nums text-zinc-500">
-                    {glyph.advanceWidth} UPM
-                  </span>
+                  <label className="block space-y-1">
+                    <div className="flex justify-between text-xs">
+                      <span className="text-zinc-700">החלקת גבשושים</span>
+                      <span className="font-mono tabular-nums text-zinc-500">
+                        {activeSmooth.curveSimplifyTolerance.toFixed(1)}px
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0}
+                      max={6}
+                      step={0.2}
+                      value={activeSmooth.curveSimplifyTolerance}
+                      onChange={(e) =>
+                        updateLocalSmooth({ curveSimplifyTolerance: Number(e.target.value) })
+                      }
+                      className="w-full accent-[#2563EB]"
+                    />
+                  </label>
+
+                  <label className="block space-y-1">
+                    <div className="flex justify-between text-xs">
+                      <span className="text-zinc-700">רכות פינות</span>
+                      <span className="font-mono tabular-nums text-zinc-500">
+                        {activeSmooth.alphaMax.toFixed(2)}
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0.2}
+                      max={1.33}
+                      step={0.05}
+                      value={activeSmooth.alphaMax}
+                      onChange={(e) => updateLocalSmooth({ alphaMax: Number(e.target.value) })}
+                      className="w-full accent-[#2563EB]"
+                    />
+                  </label>
+
+                  <label className="block space-y-1">
+                    <div className="flex justify-between text-xs">
+                      <span className="text-zinc-700">סינון לכלוך זעיר</span>
+                      <span className="font-mono tabular-nums text-zinc-500">
+                        {activeSmooth.turdSize}
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={2}
+                      max={80}
+                      step={2}
+                      value={activeSmooth.turdSize}
+                      onChange={(e) => updateLocalSmooth({ turdSize: Number(e.target.value) })}
+                      className="w-full accent-[#2563EB]"
+                    />
+                  </label>
+
+                  <label className="block space-y-1">
+                    <div className="flex justify-between text-xs">
+                      <span className="text-zinc-700">יישור קווים ישרים</span>
+                      <span className="font-mono tabular-nums text-zinc-500">
+                        {activeSmooth.straightenThresholdDeg.toFixed(1)}°
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0}
+                      max={6}
+                      step={0.5}
+                      value={activeSmooth.straightenThresholdDeg}
+                      onChange={(e) =>
+                        updateLocalSmooth({ straightenThresholdDeg: Number(e.target.value) })
+                      }
+                      className="w-full accent-[#2563EB]"
+                    />
+                  </label>
+
+                  <button
+                    type="button"
+                    onClick={() => onApplySmoothToAll(activeSmooth)}
+                    className="w-full py-1.5 text-xs font-medium text-[#2563EB] hover:bg-blue-50 border border-blue-200 rounded-lg transition-colors"
+                  >
+                    החל כוונון זה על כל האותיות
+                  </button>
+
+                  <hr className="border-zinc-200" />
+
+                  <div className="space-y-2">
+                    <span className="text-xs font-semibold text-zinc-800 flex items-center gap-1.5">
+                      <Layers className="w-3.5 h-3.5 text-zinc-500" />
+                      <span>צורות פנימיות ({glyph.contours.length})</span>
+                    </span>
+                    <div className="max-h-36 overflow-y-auto divide-y divide-zinc-100 border border-zinc-200 rounded-lg">
+                      {glyph.contours.map((c, idx) => (
+                        <div
+                          key={c.id}
+                          onMouseEnter={() => setHoveredContourId(c.id)}
+                          onMouseLeave={() => setHoveredContourId(null)}
+                          className={`w-full px-3 py-1.5 text-xs flex items-center justify-between hover:bg-zinc-50 transition-colors ${
+                            !c.enabled ? 'opacity-55 text-red-600' : 'text-zinc-800'
+                          }`}
+                        >
+                          <button
+                            type="button"
+                            onClick={() => onToggleContour(glyph.id, c.id)}
+                            className={`flex-1 flex items-center justify-between text-right pl-2 ${
+                              !c.enabled ? 'line-through' : ''
+                            }`}
+                          >
+                            <span className="font-mono tabular-nums">
+                              צורה {idx + 1} · {c.nodeCount} מקטעים
+                            </span>
+                            <span className="flex items-center gap-1 text-[11px]">
+                              {c.enabled ? (
+                                <>
+                                  <Check className="w-3.5 h-3.5 text-emerald-600" />
+                                  <span>פעיל</span>
+                                </>
+                              ) : (
+                                <>
+                                  <Eye className="w-3.5 h-3.5 text-zinc-400" />
+                                  <span>מוסתר</span>
+                                </>
+                              )}
+                            </span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              pushContourUndoAndApply(glyph.contours.filter((item) => item.id !== c.id))
+                            }
+                            className="p-1 text-zinc-400 hover:text-red-600 transition-colors shrink-0"
+                            title="מחק צורה"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  <label className="block space-y-1">
+                    <div className="flex justify-between text-xs">
+                      <span className="text-zinc-600">רוחב תיבת אות כולל (Advance)</span>
+                      <span className="font-mono tabular-nums text-zinc-500">
+                        {glyph.advanceWidth} UPM
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={140}
+                      max={1400}
+                      step={10}
+                      value={glyph.advanceWidth}
+                      onChange={(e) =>
+                        onUpdateGlyph(glyph.id, { advanceWidth: Number(e.target.value) })
+                      }
+                      className="w-full accent-[#2563EB]"
+                    />
+                  </label>
                 </div>
-                <input
-                  type="range"
-                  min={140}
-                  max={1400}
-                  step={10}
-                  value={glyph.advanceWidth}
-                  onChange={(e) =>
-                    onUpdateGlyph(glyph.id, { advanceWidth: Number(e.target.value) })
-                  }
-                  className="w-full accent-[#2563EB]"
-                />
-              </label>
+              )}
             </div>
           </div>
         </div>

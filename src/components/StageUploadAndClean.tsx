@@ -1,14 +1,15 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Sparkles,
   Upload,
   SlidersHorizontal,
   Image as ImageIcon,
-  Wand2,
   RotateCcw,
   Eraser,
   Undo2,
   Check,
+  ChevronDown,
+  ChevronLeft,
 } from 'lucide-react';
 import type {
   BoundingBox,
@@ -82,8 +83,37 @@ export const StageUploadAndClean: React.FC<StageUploadAndCleanProps> = ({
   const [isEraserMode, setIsEraserMode] = useState(false);
   const [brushSize, setBrushSize] = useState(24);
   const [showVectorGuide, setShowVectorGuide] = useState(true);
+  const [showAdvanced, setShowAdvanced] = useState(false);
   const [canvasSize, setCanvasSize] = useState<{ w: number; h: number }>({ w: 0, h: 0 });
   const [cursorNorm, setCursorNorm] = useState<{ x: number; y: number } | null>(null);
+
+  const activePreset = useMemo(() => {
+    if (
+      cleanup.upscaleFactor === 3 &&
+      cleanup.denoiseRadius === 1.5 &&
+      cleanup.sharpenAmount === 1.55 &&
+      cleanup.thresholdMode === 'adaptive'
+    ) {
+      return 'blurry' as const;
+    }
+    if (
+      cleanup.upscaleFactor === 2 &&
+      cleanup.denoiseRadius === 1.0 &&
+      cleanup.sharpenAmount === 0.9 &&
+      cleanup.thresholdMode === 'otsu'
+    ) {
+      return 'scan' as const;
+    }
+    if (
+      cleanup.upscaleFactor === 2 &&
+      cleanup.denoiseRadius === 0.4 &&
+      cleanup.sharpenAmount === 0.3 &&
+      cleanup.thresholdMode === 'otsu'
+    ) {
+      return 'crisp' as const;
+    }
+    return 'custom' as const;
+  }, [cleanup.upscaleFactor, cleanup.denoiseRadius, cleanup.sharpenAmount, cleanup.thresholdMode]);
 
   useEffect(() => {
     if (!sourceDataUrl) {
@@ -234,18 +264,20 @@ export const StageUploadAndClean: React.FC<StageUploadAndCleanProps> = ({
   return (
     <div className="grid grid-cols-1 lg:grid-cols-[340px_1fr] gap-6 items-start">
       {/* Control Rail */}
-      <aside className="bg-white border border-zinc-200 rounded-xl p-5 space-y-6">
-        {/* Upload & Quick Samples */}
+      <aside className="bg-white border border-zinc-200 rounded-xl p-5 space-y-5">
+        {/* Step 1: Upload & Quick Samples */}
         <div className="space-y-3">
           <div className="flex items-center justify-between">
-            <h2 className="text-sm font-semibold text-zinc-900">מקור תמונה</h2>
-            <button
-              type="button"
-              onClick={() => fileInputRef.current?.click()}
-              className="text-xs font-medium text-[#2563EB] hover:text-[#1D4ED8] transition-colors whitespace-nowrap"
-            >
-              החלף תמונה
-            </button>
+            <h2 className="text-sm font-semibold text-zinc-900">1. בחירת תמונה</h2>
+            {sourceDataUrl && (
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                className="text-xs font-medium text-[#2563EB] hover:text-[#1D4ED8] transition-colors whitespace-nowrap"
+              >
+                החלף תמונה
+              </button>
+            )}
           </div>
 
           <input
@@ -273,9 +305,9 @@ export const StageUploadAndClean: React.FC<StageUploadAndCleanProps> = ({
                 : 'border-zinc-300 hover:border-zinc-400 bg-zinc-50/60'
             }`}
           >
-            <Upload className="w-5 h-5 mx-auto text-zinc-500 mb-2" />
+            <Upload className="w-5 h-5 mx-auto text-zinc-500 mb-1.5" />
             <p className="text-sm font-medium text-zinc-800">גרור תמונה לכאן או לחץ לבחירה</p>
-            <p className="text-xs text-zinc-500 mt-1">PNG, JPG, WebP — כולל צילומים מטושטשים או סריקות</p>
+            <p className="text-xs text-zinc-500 mt-1">צילום, סריקה או צילום מסך (PNG, JPG)</p>
           </div>
 
           <div className="grid grid-cols-2 gap-2">
@@ -284,318 +316,115 @@ export const StageUploadAndClean: React.FC<StageUploadAndCleanProps> = ({
               onClick={() => onLoadSample('hebrew')}
               className="px-3 py-2 text-xs font-medium text-zinc-700 bg-zinc-100 hover:bg-zinc-200/80 rounded-lg transition-colors whitespace-nowrap"
             >
-              דוגמה מטושטשת (עברית)
+              דוגמה בעברית
             </button>
             <button
               type="button"
               onClick={() => onLoadSample('latin')}
               className="px-3 py-2 text-xs font-medium text-zinc-700 bg-zinc-100 hover:bg-zinc-200/80 rounded-lg transition-colors whitespace-nowrap"
             >
-              דוגמה מטושטשת (אנגלית)
+              דוגמה באנגלית
             </button>
           </div>
         </div>
 
         <hr className="border-zinc-200" />
 
-        {/* Mode & Reading Direction */}
-        <div className="space-y-3">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-zinc-600">מצב חילוץ</span>
-          </div>
-          <div className="grid grid-cols-2 gap-1 p-1 bg-zinc-100 rounded-lg">
-            <button
-              type="button"
-              onClick={() => onChangeSingleGlyphMode(false)}
-              className={`px-2.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
-                !singleGlyphMode ? 'bg-white text-zinc-900 shadow-xs' : 'text-zinc-600 hover:text-zinc-900'
-              }`}
-            >
-              גיליון אותיות שלם
-            </button>
-            <button
-              type="button"
-              onClick={() => onChangeSingleGlyphMode(true)}
-              className={`px-2.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
-                singleGlyphMode ? 'bg-white text-zinc-900 shadow-xs' : 'text-zinc-600 hover:text-zinc-900'
-              }`}
-            >
-              אות / סמל בודד
-            </button>
-          </div>
+        {/* Step 2: Essential Everyday Settings */}
+        <div className="space-y-4">
+          <h2 className="text-sm font-semibold text-zinc-900">2. הגדרות בסיסיות</h2>
 
-          <div className="grid grid-cols-2 gap-1 p-1 bg-zinc-100 rounded-lg">
-            <button
-              type="button"
-              onClick={() => onChangeDirection('rtl')}
-              className={`px-2.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
-                direction === 'rtl' ? 'bg-white text-zinc-900 shadow-xs' : 'text-zinc-600 hover:text-zinc-900'
-              }`}
-            >
-              כיוון עברית (RTL)
-            </button>
-            <button
-              type="button"
-              onClick={() => onChangeDirection('ltr')}
-              className={`px-2.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
-                direction === 'ltr' ? 'bg-white text-zinc-900 shadow-xs' : 'text-zinc-600 hover:text-zinc-900'
-              }`}
-            >
-              כיוון לטינית (LTR)
-            </button>
-          </div>
-        </div>
-
-        <hr className="border-zinc-200" />
-
-        {/* Restoration Presets */}
-        <div className="space-y-3">
-          <div className="flex items-center justify-between">
-            <h3 className="text-sm font-semibold text-zinc-900 flex items-center gap-1.5">
-              <SlidersHorizontal className="w-4 h-4 text-zinc-500" />
-              <span>שחזור והחלקת עקומות</span>
-            </h3>
-            <button
-              type="button"
-              onClick={() => applyPreset('blurry')}
-              title="איפוס לברירת מחדל לתמונות מטושטשות"
-              className="text-xs text-zinc-500 hover:text-zinc-900 flex items-center gap-1"
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-              <span>איפוס</span>
-            </button>
-          </div>
-
-          <div className="grid grid-cols-3 gap-1.5">
-            <button
-              type="button"
-              onClick={() => applyPreset('blurry')}
-              className="px-2 py-1.5 text-xs font-medium rounded-md border border-zinc-200 hover:border-zinc-300 bg-zinc-50 text-zinc-700 whitespace-nowrap"
-            >
-              טשטוש כבד
-            </button>
-            <button
-              type="button"
-              onClick={() => applyPreset('scan')}
-              className="px-2 py-1.5 text-xs font-medium rounded-md border border-zinc-200 hover:border-zinc-300 bg-zinc-50 text-zinc-700 whitespace-nowrap"
-            >
-              סריקה רגילה
-            </button>
-            <button
-              type="button"
-              onClick={() => applyPreset('crisp')}
-              className="px-2 py-1.5 text-xs font-medium rounded-md border border-zinc-200 hover:border-zinc-300 bg-zinc-50 text-zinc-700 whitespace-nowrap"
-            >
-              מקור חד
-            </button>
-          </div>
-
-          {/* Sliders */}
-          <div className="space-y-3 pt-1">
-            <label className="block space-y-1">
-              <div className="flex justify-between text-xs">
-                <span className="text-zinc-700">הגדלת רזולוציה (Upscale)</span>
-                <span className="font-mono tabular-nums text-zinc-500">{cleanup.upscaleFactor}x</span>
-              </div>
-              <input
-                type="range"
-                min={1}
-                max={4}
-                step={1}
-                value={cleanup.upscaleFactor}
-                onChange={(e) => onChangeCleanup({ ...cleanup, upscaleFactor: Number(e.target.value) })}
-                className="w-full accent-[#2563EB]"
-              />
-            </label>
-
-            <label className="block space-y-1">
-              <div className="flex justify-between text-xs">
-                <span className="text-zinc-700">סינון רעש וגבשושים ראשוני</span>
-                <span className="font-mono tabular-nums text-zinc-500">{cleanup.denoiseRadius.toFixed(1)}</span>
-              </div>
-              <input
-                type="range"
-                min={0}
-                max={3.5}
-                step={0.1}
-                value={cleanup.denoiseRadius}
-                onChange={(e) => onChangeCleanup({ ...cleanup, denoiseRadius: Number(e.target.value) })}
-                className="w-full accent-[#2563EB]"
-              />
-            </label>
-
-            <label className="block space-y-1">
-              <div className="flex justify-between text-xs">
-                <span className="text-zinc-700">חידוד שוליים (Unsharp Mask)</span>
-                <span className="font-mono tabular-nums text-zinc-500">{cleanup.sharpenAmount.toFixed(2)}</span>
-              </div>
-              <input
-                type="range"
-                min={0}
-                max={2.5}
-                step={0.05}
-                value={cleanup.sharpenAmount}
-                onChange={(e) => onChangeCleanup({ ...cleanup, sharpenAmount: Number(e.target.value) })}
-                className="w-full accent-[#2563EB]"
-              />
-            </label>
-
-            <label className="block space-y-1">
-              <div className="flex justify-between text-xs">
-                <span className="text-zinc-700">ניקוי שיניים ושבבים (Despeckle)</span>
-                <span className="font-mono tabular-nums text-zinc-500">{cleanup.despeckleStrength}</span>
-              </div>
-              <input
-                type="range"
-                min={0}
-                max={3}
-                step={1}
-                value={cleanup.despeckleStrength}
-                onChange={(e) => onChangeCleanup({ ...cleanup, despeckleStrength: Number(e.target.value) })}
-                className="w-full accent-[#2563EB]"
-              />
-            </label>
-
-            <div className="space-y-1.5">
-              <span className="block text-xs text-zinc-700">שיטת הפרדת רקע (Threshold)</span>
-              <div className="grid grid-cols-3 gap-1 p-1 bg-zinc-100 rounded-lg">
-                {(['adaptive', 'otsu', 'manual'] as const).map((mode) => (
-                  <button
-                    key={mode}
-                    type="button"
-                    onClick={() => onChangeCleanup({ ...cleanup, thresholdMode: mode })}
-                    className={`px-2 py-1 text-xs font-medium rounded transition-colors ${
-                      cleanup.thresholdMode === mode
-                        ? 'bg-white text-zinc-900 shadow-xs'
-                        : 'text-zinc-600 hover:text-zinc-900'
-                    }`}
-                  >
-                    {mode === 'adaptive' ? 'אדפטיבי' : mode === 'otsu' ? 'אוטומטי' : 'ידני'}
-                  </button>
-                ))}
-              </div>
-              {cleanup.thresholdMode === 'manual' && (
-                <input
-                  type="range"
-                  min={20}
-                  max={235}
-                  value={cleanup.manualThreshold}
-                  onChange={(e) => onChangeCleanup({ ...cleanup, manualThreshold: Number(e.target.value) })}
-                  className="w-full accent-[#2563EB]"
-                />
-              )}
-              {cleanup.thresholdMode === 'adaptive' && (
-                <label className="block space-y-1 pt-1">
-                  <div className="flex justify-between text-xs text-zinc-500">
-                    <span>רגישות תאורה</span>
-                    <span className="font-mono tabular-nums">{cleanup.adaptiveBias}</span>
-                  </div>
-                  <input
-                    type="range"
-                    min={-15}
-                    max={25}
-                    value={cleanup.adaptiveBias}
-                    onChange={(e) => onChangeCleanup({ ...cleanup, adaptiveBias: Number(e.target.value) })}
-                    className="w-full accent-[#2563EB]"
-                  />
-                </label>
-              )}
+          <div className="space-y-1.5">
+            <span className="block text-xs text-zinc-600">מה יש בתמונה?</span>
+            <div className="grid grid-cols-2 gap-1 p-1 bg-zinc-100 rounded-lg">
+              <button
+                type="button"
+                onClick={() => onChangeSingleGlyphMode(false)}
+                className={`px-2.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+                  !singleGlyphMode ? 'bg-white text-zinc-900 shadow-xs' : 'text-zinc-600 hover:text-zinc-900'
+                }`}
+              >
+                גיליון אותיות
+              </button>
+              <button
+                type="button"
+                onClick={() => onChangeSingleGlyphMode(true)}
+                className={`px-2.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+                  singleGlyphMode ? 'bg-white text-zinc-900 shadow-xs' : 'text-zinc-600 hover:text-zinc-900'
+                }`}
+              >
+                אות בודדת
+              </button>
             </div>
-
-            <label className="flex items-center justify-between pt-1 cursor-pointer">
-              <span className="text-xs text-zinc-700">טקסט בהיר על רקע כהה (היפוך)</span>
-              <input
-                type="checkbox"
-                checked={cleanup.invert}
-                onChange={(e) => onChangeCleanup({ ...cleanup, invert: e.target.checked })}
-                className="w-4 h-4 accent-[#2563EB] rounded"
-              />
-            </label>
           </div>
-        </div>
 
-        <hr className="border-zinc-200" />
+          <div className="space-y-1.5">
+            <span className="block text-xs text-zinc-600">שפת הפונט וכיוון קריאה</span>
+            <div className="grid grid-cols-2 gap-1 p-1 bg-zinc-100 rounded-lg">
+              <button
+                type="button"
+                onClick={() => onChangeDirection('rtl')}
+                className={`px-2.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+                  direction === 'rtl' ? 'bg-white text-zinc-900 shadow-xs' : 'text-zinc-600 hover:text-zinc-900'
+                }`}
+              >
+                עברית (RTL)
+              </button>
+              <button
+                type="button"
+                onClick={() => onChangeDirection('ltr')}
+                className={`px-2.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+                  direction === 'ltr' ? 'bg-white text-zinc-900 shadow-xs' : 'text-zinc-600 hover:text-zinc-900'
+                }`}
+              >
+                אנגלית (LTR)
+              </button>
+            </div>
+          </div>
 
-        {/* Vector Curve Smoothing */}
-        <div className="space-y-3">
-          <h3 className="text-sm font-semibold text-zinc-900">החלקת וקטור (Potrace + Bezier)</h3>
+          <div className="space-y-1.5">
+            <span className="block text-xs text-zinc-600">איכות התמונה המקורית</span>
+            <div className="grid grid-cols-3 gap-1 p-1 bg-zinc-100 rounded-lg">
+              <button
+                type="button"
+                onClick={() => applyPreset('blurry')}
+                className={`px-2 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+                  activePreset === 'blurry'
+                    ? 'bg-white text-zinc-900 shadow-xs'
+                    : 'text-zinc-600 hover:text-zinc-900'
+                }`}
+              >
+                צילום מטושטש
+              </button>
+              <button
+                type="button"
+                onClick={() => applyPreset('scan')}
+                className={`px-2 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+                  activePreset === 'scan'
+                    ? 'bg-white text-zinc-900 shadow-xs'
+                    : 'text-zinc-600 hover:text-zinc-900'
+                }`}
+              >
+                סריקה רגילה
+              </button>
+              <button
+                type="button"
+                onClick={() => applyPreset('crisp')}
+                className={`px-2 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+                  activePreset === 'crisp'
+                    ? 'bg-white text-zinc-900 shadow-xs'
+                    : 'text-zinc-600 hover:text-zinc-900'
+                }`}
+              >
+                תמונה חדה
+              </button>
+            </div>
+          </div>
 
           <label className="block space-y-1">
             <div className="flex justify-between text-xs">
-              <span className="text-zinc-700">הסרת גבשושים ועקומות רועדות</span>
-              <span className="font-mono tabular-nums text-zinc-500">
-                {smooth.curveSimplifyTolerance.toFixed(1)}px
-              </span>
-            </div>
-            <input
-              type="range"
-              min={0}
-              max={5}
-              step={0.2}
-              value={smooth.curveSimplifyTolerance}
-              onChange={(e) =>
-                onChangeSmooth({ ...smooth, curveSimplifyTolerance: Number(e.target.value) })
-              }
-              className="w-full accent-[#2563EB]"
-            />
-          </label>
-
-          <label className="block space-y-1">
-            <div className="flex justify-between text-xs">
-              <span className="text-zinc-700">עיגול פינות (AlphaMax)</span>
-              <span className="font-mono tabular-nums text-zinc-500">{smooth.alphaMax.toFixed(2)}</span>
-            </div>
-            <input
-              type="range"
-              min={0.2}
-              max={1.33}
-              step={0.05}
-              value={smooth.alphaMax}
-              onChange={(e) => onChangeSmooth({ ...smooth, alphaMax: Number(e.target.value) })}
-              className="w-full accent-[#2563EB]"
-            />
-          </label>
-
-          <label className="block space-y-1">
-            <div className="flex justify-between text-xs">
-              <span className="text-zinc-700">יישור קווים אנכיים/אופקיים</span>
-              <span className="font-mono tabular-nums text-zinc-500">
-                {smooth.straightenThresholdDeg.toFixed(1)}°
-              </span>
-            </div>
-            <input
-              type="range"
-              min={0}
-              max={5}
-              step={0.5}
-              value={smooth.straightenThresholdDeg}
-              onChange={(e) =>
-                onChangeSmooth({ ...smooth, straightenThresholdDeg: Number(e.target.value) })
-              }
-              className="w-full accent-[#2563EB]"
-            />
-          </label>
-
-          <label className="block space-y-1">
-            <div className="flex justify-between text-xs">
-              <span className="text-zinc-700">סינון לכלוך זעיר (TurdSize)</span>
-              <span className="font-mono tabular-nums text-zinc-500">{smooth.turdSize}</span>
-            </div>
-            <input
-              type="range"
-              min={2}
-              max={60}
-              step={2}
-              value={smooth.turdSize}
-              onChange={(e) => onChangeSmooth({ ...smooth, turdSize: Number(e.target.value) })}
-              className="w-full accent-[#2563EB]"
-            />
-          </label>
-
-          <label className="block space-y-1">
-            <div className="flex justify-between text-xs">
-              <span className="text-zinc-700">גודל אותיות כללי (Cap Height)</span>
-              <span className="font-mono tabular-nums text-zinc-500">{smooth.targetCapHeight} UPM</span>
+              <span className="text-zinc-700">גודל אותיות כללי</span>
+              <span className="font-mono tabular-nums text-zinc-500">{smooth.targetCapHeight}</span>
             </div>
             <input
               type="range"
@@ -612,13 +441,13 @@ export const StageUploadAndClean: React.FC<StageUploadAndCleanProps> = ({
 
           <label className="block space-y-1">
             <div className="flex justify-between text-xs">
-              <span className="text-zinc-700">עובי גליפים כללי (Font Weight)</span>
+              <span className="text-zinc-700">עובי קו כללי</span>
               <span className="font-mono tabular-nums text-zinc-500" dir="ltr">
                 {(smooth.fontWeightDelta ?? 0) === 0
-                  ? 'רגיל (0)'
+                  ? 'רגיל'
                   : (smooth.fontWeightDelta ?? 0) > 0
-                  ? `עבה +${smooth.fontWeightDelta}`
-                  : `דק ${smooth.fontWeightDelta}`}
+                  ? `+${smooth.fontWeightDelta}`
+                  : smooth.fontWeightDelta}
               </span>
             </div>
             <input
@@ -634,17 +463,245 @@ export const StageUploadAndClean: React.FC<StageUploadAndCleanProps> = ({
             />
           </label>
 
-          <label className="flex items-center justify-between pt-1 cursor-pointer">
-            <span className="text-xs text-zinc-700">חריגה אופטית לעגולות (ס, ע, ם)</span>
+          <label className="flex items-center justify-between pt-0.5 cursor-pointer">
+            <span className="text-xs text-zinc-700">אותיות בהירות על רקע כהה</span>
             <input
               type="checkbox"
-              checked={smooth.opticalOvershoot !== false}
-              onChange={(e) =>
-                onChangeSmooth({ ...smooth, opticalOvershoot: e.target.checked })
-              }
+              checked={cleanup.invert}
+              onChange={(e) => onChangeCleanup({ ...cleanup, invert: e.target.checked })}
               className="w-4 h-4 accent-[#2563EB] rounded"
             />
           </label>
+        </div>
+
+        <hr className="border-zinc-200" />
+
+        {/* Collapsible Advanced Controls */}
+        <div className="space-y-3">
+          <button
+            type="button"
+            onClick={() => setShowAdvanced((v) => !v)}
+            className="w-full flex items-center justify-between text-xs font-semibold text-zinc-700 hover:text-zinc-950 py-1 transition-colors"
+          >
+            <span className="flex items-center gap-1.5">
+              <SlidersHorizontal className="w-3.5 h-3.5 text-zinc-500" />
+              <span>הגדרות מתקדמות לניקוי והחלקה</span>
+            </span>
+            <ChevronDown
+              className={`w-4 h-4 text-zinc-500 transition-transform ${showAdvanced ? 'rotate-180' : ''}`}
+            />
+          </button>
+
+          {showAdvanced && (
+            <div className="space-y-3 pt-1">
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  onClick={() => applyPreset('blurry')}
+                  className="text-xs text-zinc-500 hover:text-zinc-900 flex items-center gap-1"
+                >
+                  <RotateCcw className="w-3 h-3" />
+                  <span>איפוס לברירת מחדל</span>
+                </button>
+              </div>
+
+              <label className="block space-y-1">
+                <div className="flex justify-between text-xs">
+                  <span className="text-zinc-700">הגדלת רזולוציה</span>
+                  <span className="font-mono tabular-nums text-zinc-500">{cleanup.upscaleFactor}x</span>
+                </div>
+                <input
+                  type="range"
+                  min={1}
+                  max={4}
+                  step={1}
+                  value={cleanup.upscaleFactor}
+                  onChange={(e) => onChangeCleanup({ ...cleanup, upscaleFactor: Number(e.target.value) })}
+                  className="w-full accent-[#2563EB]"
+                />
+              </label>
+
+              <label className="block space-y-1">
+                <div className="flex justify-between text-xs">
+                  <span className="text-zinc-700">סינון רעש ונקודות</span>
+                  <span className="font-mono tabular-nums text-zinc-500">{cleanup.denoiseRadius.toFixed(1)}</span>
+                </div>
+                <input
+                  type="range"
+                  min={0}
+                  max={3.5}
+                  step={0.1}
+                  value={cleanup.denoiseRadius}
+                  onChange={(e) => onChangeCleanup({ ...cleanup, denoiseRadius: Number(e.target.value) })}
+                  className="w-full accent-[#2563EB]"
+                />
+              </label>
+
+              <label className="block space-y-1">
+                <div className="flex justify-between text-xs">
+                  <span className="text-zinc-700">חידוד שוליים</span>
+                  <span className="font-mono tabular-nums text-zinc-500">{cleanup.sharpenAmount.toFixed(2)}</span>
+                </div>
+                <input
+                  type="range"
+                  min={0}
+                  max={2.5}
+                  step={0.05}
+                  value={cleanup.sharpenAmount}
+                  onChange={(e) => onChangeCleanup({ ...cleanup, sharpenAmount: Number(e.target.value) })}
+                  className="w-full accent-[#2563EB]"
+                />
+              </label>
+
+              <label className="block space-y-1">
+                <div className="flex justify-between text-xs">
+                  <span className="text-zinc-700">ניקוי שיניים ושבבים</span>
+                  <span className="font-mono tabular-nums text-zinc-500">{cleanup.despeckleStrength}</span>
+                </div>
+                <input
+                  type="range"
+                  min={0}
+                  max={3}
+                  step={1}
+                  value={cleanup.despeckleStrength}
+                  onChange={(e) => onChangeCleanup({ ...cleanup, despeckleStrength: Number(e.target.value) })}
+                  className="w-full accent-[#2563EB]"
+                />
+              </label>
+
+              <div className="space-y-1.5">
+                <span className="block text-xs text-zinc-700">שיטת הפרדת רקע</span>
+                <div className="grid grid-cols-3 gap-1 p-1 bg-zinc-100 rounded-lg">
+                  {(['adaptive', 'otsu', 'manual'] as const).map((mode) => (
+                    <button
+                      key={mode}
+                      type="button"
+                      onClick={() => onChangeCleanup({ ...cleanup, thresholdMode: mode })}
+                      className={`px-2 py-1 text-xs font-medium rounded transition-colors ${
+                        cleanup.thresholdMode === mode
+                          ? 'bg-white text-zinc-900 shadow-xs'
+                          : 'text-zinc-600 hover:text-zinc-900'
+                      }`}
+                    >
+                      {mode === 'adaptive' ? 'חכם' : mode === 'otsu' ? 'אוטומטי' : 'ידני'}
+                    </button>
+                  ))}
+                </div>
+                {cleanup.thresholdMode === 'manual' && (
+                  <input
+                    type="range"
+                    min={20}
+                    max={235}
+                    value={cleanup.manualThreshold}
+                    onChange={(e) => onChangeCleanup({ ...cleanup, manualThreshold: Number(e.target.value) })}
+                    className="w-full accent-[#2563EB]"
+                  />
+                )}
+                {cleanup.thresholdMode === 'adaptive' && (
+                  <label className="block space-y-1 pt-1">
+                    <div className="flex justify-between text-xs text-zinc-500">
+                      <span>רגישות תאורה</span>
+                      <span className="font-mono tabular-nums">{cleanup.adaptiveBias}</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={-15}
+                      max={25}
+                      value={cleanup.adaptiveBias}
+                      onChange={(e) => onChangeCleanup({ ...cleanup, adaptiveBias: Number(e.target.value) })}
+                      className="w-full accent-[#2563EB]"
+                    />
+                  </label>
+                )}
+              </div>
+
+              <hr className="border-zinc-200" />
+
+              <label className="block space-y-1">
+                <div className="flex justify-between text-xs">
+                  <span className="text-zinc-700">החלקת גבשושים</span>
+                  <span className="font-mono tabular-nums text-zinc-500">
+                    {smooth.curveSimplifyTolerance.toFixed(1)}px
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={0}
+                  max={5}
+                  step={0.2}
+                  value={smooth.curveSimplifyTolerance}
+                  onChange={(e) =>
+                    onChangeSmooth({ ...smooth, curveSimplifyTolerance: Number(e.target.value) })
+                  }
+                  className="w-full accent-[#2563EB]"
+                />
+              </label>
+
+              <label className="block space-y-1">
+                <div className="flex justify-between text-xs">
+                  <span className="text-zinc-700">עיגול פינות</span>
+                  <span className="font-mono tabular-nums text-zinc-500">{smooth.alphaMax.toFixed(2)}</span>
+                </div>
+                <input
+                  type="range"
+                  min={0.2}
+                  max={1.33}
+                  step={0.05}
+                  value={smooth.alphaMax}
+                  onChange={(e) => onChangeSmooth({ ...smooth, alphaMax: Number(e.target.value) })}
+                  className="w-full accent-[#2563EB]"
+                />
+              </label>
+
+              <label className="block space-y-1">
+                <div className="flex justify-between text-xs">
+                  <span className="text-zinc-700">יישור קווים ישרים</span>
+                  <span className="font-mono tabular-nums text-zinc-500">
+                    {smooth.straightenThresholdDeg.toFixed(1)}°
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={0}
+                  max={5}
+                  step={0.5}
+                  value={smooth.straightenThresholdDeg}
+                  onChange={(e) =>
+                    onChangeSmooth({ ...smooth, straightenThresholdDeg: Number(e.target.value) })
+                  }
+                  className="w-full accent-[#2563EB]"
+                />
+              </label>
+
+              <label className="block space-y-1">
+                <div className="flex justify-between text-xs">
+                  <span className="text-zinc-700">סינון לכלוך זעיר</span>
+                  <span className="font-mono tabular-nums text-zinc-500">{smooth.turdSize}</span>
+                </div>
+                <input
+                  type="range"
+                  min={2}
+                  max={60}
+                  step={2}
+                  value={smooth.turdSize}
+                  onChange={(e) => onChangeSmooth({ ...smooth, turdSize: Number(e.target.value) })}
+                  className="w-full accent-[#2563EB]"
+                />
+              </label>
+
+              <label className="flex items-center justify-between pt-1 cursor-pointer">
+                <span className="text-xs text-zinc-700">איזון אופטי לאותיות עגולות</span>
+                <input
+                  type="checkbox"
+                  checked={smooth.opticalOvershoot !== false}
+                  onChange={(e) =>
+                    onChangeSmooth({ ...smooth, opticalOvershoot: e.target.checked })
+                  }
+                  className="w-4 h-4 accent-[#2563EB] rounded"
+                />
+              </label>
+            </div>
+          )}
         </div>
       </aside>
 
@@ -666,7 +723,7 @@ export const StageUploadAndClean: React.FC<StageUploadAndCleanProps> = ({
                     : 'text-zinc-600 hover:text-zinc-900'
                 }`}
               >
-                וקטור מוחלק + תיבות
+                אותיות מנוקות
               </button>
               <button
                 type="button"
@@ -680,7 +737,7 @@ export const StageUploadAndClean: React.FC<StageUploadAndCleanProps> = ({
                     : 'text-zinc-600 hover:text-zinc-900'
                 }`}
               >
-                תמונה מנוקה
+                שחור-לבן
               </button>
               <button
                 type="button"
@@ -694,7 +751,7 @@ export const StageUploadAndClean: React.FC<StageUploadAndCleanProps> = ({
                     : 'text-zinc-600 hover:text-zinc-900'
                 }`}
               >
-                תמונת מקור
+                מקור
               </button>
             </div>
 
@@ -702,28 +759,24 @@ export const StageUploadAndClean: React.FC<StageUploadAndCleanProps> = ({
               <button
                 type="button"
                 onClick={() => setIsEraserMode((v) => !v)}
-                className={`px-3 py-1.5 text-xs font-semibold rounded-lg border transition-colors flex items-center gap-1.5 whitespace-nowrap ${
+                className={`px-3 py-1.5 text-xs font-medium rounded-lg border transition-colors flex items-center gap-1.5 whitespace-nowrap ${
                   isEraserMode
                     ? 'border-red-600 bg-red-600 text-white'
                     : 'border-zinc-300 bg-white hover:bg-zinc-50 text-zinc-800'
                 }`}
-                title="מחק חלקים לא רצויים ישירות מהתמונה כדי להימנע מרווחים גדולים"
+                title="מחק כתמים או קווים מיותרים ישירות מהתמונה"
               >
                 <Eraser className="w-3.5 h-3.5" />
-                <span>{isEraserMode ? 'מחק פעיל' : 'מחק מהתמונה'}</span>
+                <span>{isEraserMode ? 'מחק פעיל' : 'מחק כתמים'}</span>
               </button>
             )}
           </div>
 
           <div className="flex items-center gap-3 flex-wrap">
             {processed && (
-              <div className="text-xs text-zinc-500 flex items-center gap-2 font-mono tabular-nums">
-                <span>
-                  {processed.width}×{processed.height}px
-                </span>
-                <span aria-hidden="true">·</span>
-                <span>{glyphs.length} גליפים זוהו</span>
-              </div>
+              <span className="text-xs text-zinc-500 tabular-nums">
+                {glyphs.length} אותיות זוהו
+              </span>
             )}
 
             {glyphs.length > 0 && (
@@ -735,15 +788,15 @@ export const StageUploadAndClean: React.FC<StageUploadAndCleanProps> = ({
                   className="px-3.5 py-2 text-xs font-medium rounded-lg border border-zinc-300 bg-white hover:bg-zinc-50 text-zinc-800 transition-colors flex items-center gap-1.5 disabled:opacity-50 whitespace-nowrap"
                 >
                   <Sparkles className="w-3.5 h-3.5 text-[#2563EB]" />
-                  <span>{isRecognizingAi ? 'מזהה תווים...' : 'זיהוי אותיות אוטומטי (AI)'}</span>
+                  <span>{isRecognizingAi ? 'מזהה תווים...' : 'זיהוי אותיות אוטומטי'}</span>
                 </button>
                 <button
                   type="button"
                   onClick={onGoToGlyphEditor}
-                  className="px-3.5 py-2 text-xs font-medium rounded-lg bg-[#2563EB] hover:bg-[#1D4ED8] text-white transition-colors flex items-center gap-1.5 whitespace-nowrap"
+                  className="px-4 py-2 text-xs font-semibold rounded-lg bg-[#2563EB] hover:bg-[#1D4ED8] text-white transition-colors flex items-center gap-1.5 whitespace-nowrap"
                 >
-                  <Wand2 className="w-3.5 h-3.5" />
-                  <span>המשך לעורך הגליפים</span>
+                  <span>המשך למיפוי ועריכה</span>
+                  <ChevronLeft className="w-3.5 h-3.5" />
                 </button>
               </>
             )}
@@ -754,10 +807,10 @@ export const StageUploadAndClean: React.FC<StageUploadAndCleanProps> = ({
           <div className="px-5 py-2.5 bg-red-50/75 border-b border-red-200 flex flex-wrap items-center justify-between gap-3 text-xs">
             <div className="flex items-center gap-4 flex-wrap">
               <span className="font-semibold text-red-950">
-                גרור על התמונה כדי למחוק כתמים, מסגרות או חלקי אות מיותרים (מתעדכן אוטומטית בווקטור):
+                גרור על התמונה כדי למחוק כתמים או לכלוך:
               </span>
               <label className="flex items-center gap-2 text-red-950">
-                <span>גודל מברשת:</span>
+                <span>גודל מחק:</span>
                 <input
                   type="range"
                   min={6}
@@ -776,7 +829,7 @@ export const StageUploadAndClean: React.FC<StageUploadAndCleanProps> = ({
                   onChange={(e) => setShowVectorGuide(e.target.checked)}
                   className="w-3.5 h-3.5 accent-red-600 rounded"
                 />
-                <span>הצג קווי וקטור לזיהוי אזורים</span>
+                <span>הצג קווי אותיות</span>
               </label>
             </div>
 
@@ -788,7 +841,7 @@ export const StageUploadAndClean: React.FC<StageUploadAndCleanProps> = ({
                 className="px-2.5 py-1 text-xs font-medium border border-red-300 bg-white hover:bg-red-50 text-red-900 rounded-md flex items-center gap-1 disabled:opacity-40"
               >
                 <Undo2 className="w-3.5 h-3.5" />
-                <span>בטל משיכה</span>
+                <span>בטל</span>
               </button>
               <button
                 type="button"
@@ -797,7 +850,7 @@ export const StageUploadAndClean: React.FC<StageUploadAndCleanProps> = ({
                 className="px-2.5 py-1 text-xs font-medium border border-red-300 bg-white hover:bg-red-50 text-red-900 rounded-md flex items-center gap-1 disabled:opacity-40"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
-                <span>אפס תמונה מקורית</span>
+                <span>אפס תמונה</span>
               </button>
               <button
                 type="button"
@@ -811,7 +864,16 @@ export const StageUploadAndClean: React.FC<StageUploadAndCleanProps> = ({
           </div>
         )}
 
-        {aiMessage && (
+        {!isEraserMode && glyphs.length > 0 && (
+          <div className="px-5 py-2 bg-zinc-50 border-b border-zinc-200 flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-600">
+            <span>
+              לחץ על כל אות בתמונה כדי ללטש או לתקן אותה, או לחץ על &quot;המשך למיפוי ועריכה&quot;.
+            </span>
+            {aiMessage && <span className="font-medium text-[#1D4ED8]">{aiMessage}</span>}
+          </div>
+        )}
+
+        {!glyphs.length && aiMessage && (
           <div className="px-5 py-2.5 bg-blue-50/70 border-b border-blue-100 text-xs text-blue-900">
             {aiMessage}
           </div>
@@ -820,17 +882,26 @@ export const StageUploadAndClean: React.FC<StageUploadAndCleanProps> = ({
         {/* Canvas Body */}
         <div className="p-6 vector-grid-bg min-h-[540px] flex items-center justify-center relative">
           {!sourceDataUrl ? (
-            <div className="max-w-md text-center space-y-4">
+            <div className="max-w-md text-center space-y-5">
               <div className="w-12 h-12 rounded-xl bg-zinc-100 border border-zinc-200 flex items-center justify-center mx-auto">
                 <ImageIcon className="w-6 h-6 text-zinc-500" />
               </div>
-              <div className="space-y-1.5">
-                <h3 className="text-base font-semibold text-zinc-900">העלה תמונה מטושטשת או סריקת אותיות</h3>
+              <div className="space-y-2">
+                <h3 className="text-lg font-semibold text-zinc-900">
+                  הפוך כל תמונה של אותיות לפונט מוכן לשימוש
+                </h3>
                 <p className="text-sm text-zinc-600 leading-relaxed">
-                  המערכת תגדיל את התמונה, תנקה רעשים ושוליים מזוגזגים, תמיר את האותיות לעקומות בזייה חלקות ללא גבשושים באמצעות Potrace, ותבנה עבורך פונט בכל הפורמטים.
+                  העלה צילום, סריקה או כתב יד. התוכנה תנקה את הרקע, תהפוך את האותיות לקווים חלקים ותייצר עבורך קובץ פונט ל-Word, לעיצוב ולאינטרנט.
                 </p>
               </div>
-              <div className="flex items-center justify-center gap-3 pt-2">
+              <div className="flex items-center justify-center gap-3 text-xs text-zinc-500">
+                <span>1. העלה תמונה</span>
+                <span aria-hidden="true">·</span>
+                <span>2. בדוק ושייך תווים</span>
+                <span aria-hidden="true">·</span>
+                <span>3. הורד קובץ פונט</span>
+              </div>
+              <div className="flex items-center justify-center gap-3 pt-1">
                 <button
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
@@ -843,18 +914,18 @@ export const StageUploadAndClean: React.FC<StageUploadAndCleanProps> = ({
                   onClick={() => onLoadSample('hebrew')}
                   className="px-4 py-2 text-sm font-medium border border-zinc-300 bg-white hover:bg-zinc-50 text-zinc-800 rounded-lg transition-colors"
                 >
-                  נסה על דוגמה מטושטשת
+                  נסה על דוגמה מוכנה
                 </button>
               </div>
             </div>
           ) : (
             <div className="w-full flex flex-col items-center">
               {isProcessing && (
-                <div className="mb-3 text-xs font-medium text-[#2563EB]">מעבד ומחליק עקומות...</div>
+                <div className="mb-3 text-xs font-medium text-[#2563EB]">מעבד ומחליק אותיות...</div>
               )}
 
               {isEraserMode && (
-                <div className="relative inline-block rounded-lg border-2 border-red-400 shadow-xs overflow-hidden bg-white select-none">
+                <div className="relative inline-block rounded-lg border-2 border-red-400 overflow-hidden bg-white select-none">
                   <canvas
                     ref={eraserCanvasRef}
                     onPointerDown={(e) => {
@@ -932,7 +1003,7 @@ export const StageUploadAndClean: React.FC<StageUploadAndCleanProps> = ({
                 <img
                   src={processed.originalUpscaledDataUrl}
                   alt="תמונת מקור"
-                  className="max-w-full max-h-[580px] rounded-lg border border-zinc-200 shadow-xs object-contain bg-white"
+                  className="max-w-full max-h-[580px] rounded-lg border border-zinc-200 object-contain bg-white"
                 />
               )}
 
@@ -940,7 +1011,7 @@ export const StageUploadAndClean: React.FC<StageUploadAndCleanProps> = ({
                 <img
                   src={processed.cleanedDataUrl}
                   alt="תמונה מנוקה"
-                  className="max-w-full max-h-[580px] rounded-lg border border-zinc-200 shadow-xs object-contain bg-white"
+                  className="max-w-full max-h-[580px] rounded-lg border border-zinc-200 object-contain bg-white"
                 />
               )}
 
@@ -948,7 +1019,7 @@ export const StageUploadAndClean: React.FC<StageUploadAndCleanProps> = ({
                 <div className="w-full flex justify-center">
                   <svg
                     viewBox={`0 0 ${processed.width} ${processed.height}`}
-                    className="max-w-full max-h-[580px] bg-white rounded-lg border border-zinc-200 shadow-xs"
+                    className="max-w-full max-h-[580px] bg-white rounded-lg border border-zinc-200"
                   >
                     {glyphs.map((g, idx) => (
                       <g
@@ -1001,7 +1072,7 @@ export const StageUploadAndClean: React.FC<StageUploadAndCleanProps> = ({
                         fill="#71717A"
                         fontSize="24"
                       >
-                        לא זוהו גליפים. נסה להתאים את סף ההפרדה או לכבות היפוך צבע.
+                        לא זוהו אותיות. נסה לשנות את "איכות התמונה המקורית" או את כפתור ההיפוך.
                       </text>
                     )}
                   </svg>

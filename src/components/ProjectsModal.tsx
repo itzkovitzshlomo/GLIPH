@@ -203,6 +203,11 @@ export const ProjectsModal: React.FC<ProjectsModalProps> = ({
                   type="text"
                   value={saveName}
                   onChange={(e) => setSaveName(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && hasActiveGlyphs && !isSaving) {
+                      void onSaveProject(saveName, !currentProjectId);
+                    }
+                  }}
                   maxLength={120}
                   placeholder="שם הפרויקט..."
                   className="flex-1 min-w-[200px] px-3 py-2 text-sm border border-zinc-200 rounded-lg focus:outline-none focus:border-[#2563EB]"
@@ -234,7 +239,7 @@ export const ProjectsModal: React.FC<ProjectsModalProps> = ({
           {/* Saved Projects List */}
           {user && (
             <div className="space-y-3">
-              <h3 className="text-sm font-semibold text-zinc-900">
+              <h3 className="text-sm font-semibold text-zinc-900 tabular-nums">
                 הספרייה שלך ({projects.length})
               </h3>
 
@@ -268,6 +273,17 @@ export const ProjectsModal: React.FC<ProjectsModalProps> = ({
                                 type="text"
                                 value={renameDraft}
                                 onChange={(e) => setRenameDraft(e.target.value)}
+                                onKeyDown={async (e) => {
+                                  if (e.key === 'Enter') {
+                                    const trimmed = renameDraft.trim();
+                                    if (trimmed) {
+                                      await onRenameProject(proj.id, trimmed);
+                                    }
+                                    setRenamingId(null);
+                                  } else if (e.key === 'Escape') {
+                                    setRenamingId(null);
+                                  }
+                                }}
                                 maxLength={120}
                                 className="px-2.5 py-1 text-sm border border-[#2563EB] rounded-md bg-white flex-1 min-w-0"
                                 autoFocus

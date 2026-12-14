@@ -165,6 +165,47 @@ function flattenSvgPathToSubpaths(d: string, curveSteps = 10): Point2D[][] {
   return subpaths;
 }
 
+function cubicExtremaT(p0: number, p1: number, p2: number, p3: number): number[] {
+  const a = -3 * p0 + 9 * p1 - 9 * p2 + 3 * p3;
+  const b = 6 * p0 - 12 * p1 + 6 * p2;
+  const c = 3 * (p1 - p0);
+  const ts: number[] = [];
+
+  if (Math.abs(a) < 1e-8) {
+    if (Math.abs(b) > 1e-8) {
+      const t = -c / b;
+      if (t > 0 && t < 1) ts.push(t);
+    }
+    return ts;
+  }
+
+  const disc = b * b - 4 * a * c;
+  if (disc < 0) return ts;
+  const sqrtD = Math.sqrt(disc);
+  const t1 = (-b + sqrtD) / (2 * a);
+  const t2 = (-b - sqrtD) / (2 * a);
+  if (t1 > 0 && t1 < 1) ts.push(t1);
+  if (t2 > 0 && t2 < 1 && Math.abs(t2 - t1) > 1e-7) ts.push(t2);
+  return ts;
+}
+
+function evalCubic1D(p0: number, p1: number, p2: number, p3: number, t: number): number {
+  const mt = 1 - t;
+  return mt * mt * mt * p0 + 3 * mt * mt * t * p1 + 3 * mt * t * t * p2 + t * t * t * p3;
+}
+
+function quadExtremaT(p0: number, p1: number, p2: number): number[] {
+  const denom = p0 - 2 * p1 + p2;
+  if (Math.abs(denom) < 1e-8) return [];
+  const t = (p0 - p1) / denom;
+  return t > 0 && t < 1 ? [t] : [];
+}
+
+function evalQuad1D(p0: number, p1: number, p2: number, t: number): number {
+  const mt = 1 - t;
+  return mt * mt * p0 + 2 * mt * t * p1 + t * t * p2;
+}
+
 export function measureSvgPathBounds(d: string): {
   minX: number;
   minY: number;
@@ -172,25 +213,108 @@ export function measureSvgPathBounds(d: string): {
   maxY: number;
   valid: boolean;
 } {
-  const polys = flattenSvgPathToSubpaths(d, 8);
+  if (!d || !d.trim()) {
+    return { minX: 0, minY: 0, maxX: 0, maxY: 0, valid: false };
+  }
+  const abs = svgpath(d).abs().unshort().unarc().toString();
+  const tokens = abs.match(/[a-zA-Z]|[-+]?(?:\d*\.\d+|\d+)(?:[eE][-+]?\d+)?/g);
+  if (!tokens) {
+    return { minX: 0, minY: 0, maxX: 0, maxY: 0, valid: false };
+  }
+
   let minX = Infinity;
   let minY = Infinity;
   let maxX = -Infinity;
   let maxY = -Infinity;
   let count = 0;
 
-  for (const poly of polys) {
-    for (const p of poly) {
-      if (!Number.isFinite(p.x) || !Number.isFinite(p.y)) continue;
-      if (p.x < minX) minX = p.x;
-      if (p.x > maxX) maxX = p.x;
-      if (p.y < minY) minY = p.y;
-      if (p.y > maxY) maxY = p.y;
-      count++;
+  const track = (x: number, y: number) => {
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+    if (x < minX) minX = x;
+    if (x > maxX) maxX = x;
+    if (y < minY) minY = y;
+    if (y > maxY) maxY = y;
+    count++;
+  };
+
+  let i = 0;
+  let cmd = '';
+  let cx = 0;
+  let cy = 0;
+  let sx = 0;
+  let sy = 0;
+
+  while (i < tokens.length) {
+    const t = tokens[i];
+    if (/^[a-zA-Z]$/.test(t)) {
+      cmd = t;
+      i++;
+      if (cmd === 'Z' || cmd === 'z') {
+        cx = sx;
+        cy = sy;
+        continue;
+      }
+    }
+
+    if (cmd === 'M') {
+      cx = Number(tokens[i++]);
+      cy = Number(tokens[i++]);
+      sx = cx;
+      sy = cy;
+      track(cx, cy);
+      cmd = 'L';
+    } else if (cmd === 'L') {
+      cx = Number(tokens[i++]);
+      cy = Number(tokens[i++]);
+      track(cx, cy);
+    } else if (cmd === 'H') {
+      cx = Number(tokens[i++]);
+      track(cx, cy);
+    } else if (cmd === 'V') {
+      cy = Number(tokens[i++]);
+      track(cx, cy);
+    } else if (cmd === 'C') {
+      const x0 = cx;
+      const y0 = cy;
+      const x1 = Number(tokens[i++]);
+      const y1 = Number(tokens[i++]);
+      const x2 = Number(tokens[i++]);
+      const y2 = Number(tokens[i++]);
+      const x3 = Number(tokens[i++]);
+      const y3 = Number(tokens[i++]);
+      track(x0, y0);
+      track(x3, y3);
+      for (const tx of cubicExtremaT(x0, x1, x2, x3)) {
+        track(evalCubic1D(x0, x1, x2, x3, tx), evalCubic1D(y0, y1, y2, y3, tx));
+      }
+      for (const ty of cubicExtremaT(y0, y1, y2, y3)) {
+        track(evalCubic1D(x0, x1, x2, x3, ty), evalCubic1D(y0, y1, y2, y3, ty));
+      }
+      cx = x3;
+      cy = y3;
+    } else if (cmd === 'Q') {
+      const x0 = cx;
+      const y0 = cy;
+      const x1 = Number(tokens[i++]);
+      const y1 = Number(tokens[i++]);
+      const x2 = Number(tokens[i++]);
+      const y2 = Number(tokens[i++]);
+      track(x0, y0);
+      track(x2, y2);
+      for (const tx of quadExtremaT(x0, x1, x2)) {
+        track(evalQuad1D(x0, x1, x2, tx), evalQuad1D(y0, y1, y2, tx));
+      }
+      for (const ty of quadExtremaT(y0, y1, y2)) {
+        track(evalQuad1D(x0, x1, x2, ty), evalQuad1D(y0, y1, y2, ty));
+      }
+      cx = x2;
+      cy = y2;
+    } else {
+      i++;
     }
   }
 
-  if (count === 0) {
+  if (count === 0 || !Number.isFinite(minX)) {
     return { minX: 0, minY: 0, maxX: 0, maxY: 0, valid: false };
   }
   return { minX, minY, maxX, maxY, valid: true };
@@ -429,15 +553,16 @@ export function computeNormalizedFontPathD(
   const y0 = Math.max(0, bbox.y - pad);
   const x0 = Math.max(0, bbox.x - pad);
 
+  const lsb = Math.max(-320, Math.min(500, leftSideBearing));
   const fallbackRsb =
     typeof rightSideBearing === 'number' && Number.isFinite(rightSideBearing)
-      ? Math.max(-120, Math.min(500, rightSideBearing))
-      : Math.max(20, leftSideBearing);
+      ? Math.max(-320, Math.min(500, rightSideBearing))
+      : Math.max(20, lsb);
 
   if (!smoothSvgPath.trim()) {
     return {
       fontPathD: '',
-      advanceWidth: Math.max(120, Math.round(leftSideBearing + fallbackRsb + 200)),
+      advanceWidth: Math.max(80, Math.round(lsb + fallbackRsb + 200)),
       resolvedRightSideBearing: fallbackRsb,
     };
   }
@@ -449,9 +574,9 @@ export function computeNormalizedFontPathD(
 
   const glyphInnerW = contourWidthPx * scale;
   const rsb = fallbackRsb;
-  const advanceWidth = Math.max(80, Math.round(leftSideBearing + glyphInnerW + rsb));
+  const advanceWidth = Math.max(40, Math.round(lsb + glyphInnerW + rsb));
 
-  const translateX = leftSideBearing - contourMinX * scale;
+  const translateX = lsb - contourMinX * scale;
   let translateY = (baselinePixelY - y0) * scale + verticalOffset;
   let scaleY = -scale;
 
@@ -495,9 +620,14 @@ function computeOpticalAutoBearings(
   }
 
   const SIZE = 96;
-  const X_RANGE = Math.max(1200, advanceWidth + 100);
-  const Y_MIN = -180;
-  const Y_MAX = 820;
+  const bounds = measureSvgPathBounds(fontPathD);
+  const xMin = bounds.valid ? Math.min(-120, Math.floor(bounds.minX) - 20) : -120;
+  const xMax = bounds.valid
+    ? Math.max(advanceWidth + 120, Math.ceil(bounds.maxX) + 20, 1200)
+    : Math.max(1200, advanceWidth + 100);
+  const X_RANGE = Math.max(400, xMax - xMin);
+  const Y_MIN = -220;
+  const Y_MAX = 860;
   const canvas = document.createElement('canvas');
   canvas.width = SIZE;
   canvas.height = SIZE;
@@ -508,13 +638,13 @@ function computeOpticalAutoBearings(
   ctx.fillRect(0, 0, SIZE, SIZE);
 
   const abs = svgpath(fontPathD).abs().unshort().unarc().toString();
-  const tokens = abs.match(/[a-zA-Z]|[-+]?(?:\d*\.\d+|\d+)/g);
+  const tokens = abs.match(/[a-zA-Z]|[-+]?(?:\d*\.\d+|\d+)(?:[eE][-+]?\d+)?/g);
   if (!tokens) return { leftSideBearing: safeBase, rightSideBearing: safeBase };
 
   ctx.save();
   ctx.translate(0, SIZE);
   ctx.scale(SIZE / X_RANGE, -(SIZE / (Y_MAX - Y_MIN)));
-  ctx.translate(0, -Y_MIN);
+  ctx.translate(-xMin, -Y_MIN);
   ctx.fillStyle = '#000000';
   ctx.beginPath();
   let i = 0;
@@ -576,8 +706,10 @@ function computeOpticalAutoBearings(
       }
     }
     if (maxPx >= minPx) {
-      leftEdges.push((minPx / SIZE) * X_RANGE);
-      rightEdges.push(advanceWidth - (maxPx / SIZE) * X_RANGE);
+      const leftUpm = xMin + (minPx / SIZE) * X_RANGE;
+      const rightUpm = xMin + (maxPx / SIZE) * X_RANGE;
+      leftEdges.push(leftUpm);
+      rightEdges.push(advanceWidth - rightUpm);
     }
   }
 
@@ -590,9 +722,9 @@ function computeOpticalAutoBearings(
   const overhangL = Math.max(0, leftEdges[Math.floor(leftEdges.length * 0.35)] - leftEdges[0]);
   const overhangR = Math.max(0, rightEdges[Math.floor(rightEdges.length * 0.35)] - rightEdges[0]);
 
-  const minBearing = Math.max(18, Math.round(safeBase * 0.45));
-  const lsb = Math.max(minBearing, Math.round(safeBase - Math.min(28, overhangL * 0.35)));
-  const rsb = Math.max(minBearing, Math.round(safeBase - Math.min(28, overhangR * 0.35)));
+  const minBearing = Math.max(12, Math.round(safeBase * 0.35));
+  const lsb = Math.max(minBearing, Math.round(safeBase - Math.min(34, overhangL * 0.35)));
+  const rsb = Math.max(minBearing, Math.round(safeBase - Math.min(34, overhangR * 0.35)));
   return { leftSideBearing: lsb, rightSideBearing: rsb };
 }
 

@@ -654,6 +654,8 @@ export async function compileAllFontFormats(
     const isMark = g.unicode >= 0x05b0 && g.unicode <= 0x05c7;
     const isRtlControl = g.unicode === 0x200e || g.unicode === 0x200f;
     const otPath = svgPathToOpentypePath(g.fontPathD);
+    const otBbox = otPath.getBoundingBox();
+    const otLsb = Number.isFinite(otBbox.x1) ? Math.round(otBbox.x1) : 0;
     const gid = otGlyphs.length;
     otIndexByUnicode.set(g.unicode, gid);
     if (g.unicode >= 0x0590 && g.unicode <= 0x05ff) {
@@ -668,7 +670,8 @@ export async function compileAllFontFormats(
       new opentype.Glyph({
         name: g.name || `uni${g.unicode.toString(16).toUpperCase().padStart(4, '0')}`,
         unicode: g.unicode,
-        advanceWidth: isMark || isRtlControl ? 0 : Math.max(120, Math.round(g.advanceWidth)),
+        advanceWidth: isMark || isRtlControl ? 0 : Math.max(40, Math.round(g.advanceWidth)),
+        leftSideBearing: isMark || isRtlControl ? 0 : otLsb,
         path: otPath,
       })
     );

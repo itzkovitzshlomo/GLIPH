@@ -1,7 +1,5 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Eye,
-  Layers,
   Sparkles,
   Check,
   Ban,
@@ -13,6 +11,9 @@ import {
   Plus,
   AlertTriangle,
   Trash2,
+  ChevronDown,
+  ChevronLeft,
+  ListChecks,
 } from 'lucide-react';
 import { measureSvgPathBounds } from '../lib/vectorSmoother';
 import type { ExtractedGlyph, VectorSmoothSettings } from '../types/font';
@@ -28,6 +29,8 @@ interface StageGlyphGridProps {
   onChangeSmooth: (next: VectorSmoothSettings) => void;
   onBulkAssignSequence: (sequence: string) => void;
   onRunAiRecognize: () => void;
+  onGoToUpload: () => void;
+  onGoToKerning: () => void;
   onGoToPreview: () => void;
   onOpenContourEditor: (glyphId: string) => void;
   onSplitGlyph: (glyphId: string) => void;
@@ -43,7 +46,8 @@ export const StageGlyphGrid: React.FC<StageGlyphGridProps> = ({
   onChangeSmooth,
   onBulkAssignSequence,
   onRunAiRecognize,
-  onGoToPreview,
+  onGoToUpload,
+  onGoToKerning,
   onOpenContourEditor,
   onSplitGlyph,
   onMergeWithNext,
@@ -51,21 +55,28 @@ export const StageGlyphGrid: React.FC<StageGlyphGridProps> = ({
 }) => {
   const [selectedId, setSelectedId] = useState<string>(glyphs[0]?.id ?? '');
   const [searchQuery, setSearchQuery] = useState('');
-  const [showRawOverlay, setShowRawOverlay] = useState(true);
+  const [filterMode, setFilterMode] = useState<'all' | 'issues'>('all');
+  const [inspectorView, setInspectorView] = useState<'vector' | 'overlay' | 'source'>('overlay');
+  const [showBulkMenu, setShowBulkMenu] = useState(false);
+  const [showAdvancedMetrics, setShowAdvancedMetrics] = useState(false);
   const [customSequence, setCustomSequence] = useState('');
+  const bulkMenuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!showBulkMenu) return;
+    const handleOutside = (e: MouseEvent) => {
+      if (bulkMenuRef.current && !bulkMenuRef.current.contains(e.target as Node)) {
+        setShowBulkMenu(false);
+      }
+    };
+    window.addEventListener('mousedown', handleOutside);
+    return () => window.removeEventListener('mousedown', handleOutside);
+  }, [showBulkMenu]);
 
   const selectedGlyph = useMemo(
     () => glyphs.find((g) => g.id === selectedId) ?? glyphs[0] ?? null,
     [glyphs, selectedId]
   );
-
-  const filteredGlyphs = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    if (!q) return glyphs;
-    return glyphs.filter(
-      (g) => g.char.toLowerCase().includes(q) || g.name.toLowerCase().includes(q)
-    );
-  }, [glyphs, searchQuery]);
 
   const diagnostics = useMemo(() => {
     const enabledChars = new Set(glyphs.filter((g) => g.enabled).map((g) => g.char));
@@ -86,88 +97,177 @@ export const StageGlyphGrid: React.FC<StageGlyphGridProps> = ({
     };
   }, [glyphs]);
 
+  const filteredGlyphs = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return glyphs.filter((g) => {
+      if (filterMode === 'issues' && !g.hasSelfIntersection) return false;
+      if (!q) return true;
+      return g.char.toLowerCase().includes(q) || g.name.toLowerCase().includes(q);
+    });
+  }, [glyphs, searchQuery, filterMode]);
+
   if (glyphs.length === 0) {
     return (
-      <div className="bg-white border border-zinc-200 rounded-xl p-12 text-center space-y-2">
-        <p className="text-base font-semibold text-zinc-900">אין גליפים להצגה עדיין</p>
-        <p className="text-sm text-zinc-500">חזור ללשונית העלאה וניקוי והעלה תמונה או טען דוגמה.</p>
+      <div className="bg-white border border-zinc-200 rounded-xl p-12 text-center space-y-4">
+        <div className="space-y-1.5">
+          <p className="text-base font-semibold text-zinc-900">אין אותיות לעריכה עדיין</p>
+          <p className="text-sm text-zinc-500">
+            העלה תמונה או טען דוגמה בשלב הראשון כדי להתחיל לערוך ולשייך אותיות.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={onGoToUpload}
+          className="px-4 py-2 text-sm font-medium bg-[#09090B] hover:bg-zinc-800 text-white rounded-lg transition-colors"
+        >
+          חזור לשלב 1: תמונה וניקוי
+        </button>
       </div>
     );
   }
 
   return (
     <div className="space-y-4">
-      {/* Toolbar */}
-      <div className="bg-white border border-zinc-200 rounded-xl px-5 py-3.5 flex flex-wrap items-center justify-between gap-4">
-        <div className="flex items-center gap-2 flex-wrap">
+      {/* Streamlined Toolbar */}
+      <div className="bg-white border border-zinc-200 rounded-xl px-5 py-3.5 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-2.5 flex-wrap">
           <div className="relative">
             <Search className="w-3.5 h-3.5 text-zinc-400 absolute right-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="חפש תו..."
+              placeholder="חפש אות..."
               className="pr-8 pl-3 py-1.5 text-xs border border-zinc-200 rounded-lg focus:outline-none focus:border-[#2563EB] w-36"
             />
           </div>
 
-          <button
-            type="button"
-            onClick={() => onBulkAssignSequence('אבגדהוזחטיכךלמםנןסעפףצץקרשת')}
-            className="px-3 py-1.5 text-xs font-medium bg-zinc-100 hover:bg-zinc-200/80 text-zinc-700 rounded-lg transition-colors whitespace-nowrap"
-          >
-            מלא א-ת + סופיות (27)
-          </button>
-          <button
-            type="button"
-            onClick={() => onBulkAssignSequence('אבגדהוזחטיכלמנסעפצקרשת')}
-            className="px-3 py-1.5 text-xs font-medium bg-zinc-100 hover:bg-zinc-200/80 text-zinc-700 rounded-lg transition-colors whitespace-nowrap"
-          >
-            מלא א-ת (22)
-          </button>
-          <button
-            type="button"
-            onClick={() => onBulkAssignSequence('ABCDEFGHIJKLMNOPQRSTUVWXYZ')}
-            className="px-3 py-1.5 text-xs font-medium bg-zinc-100 hover:bg-zinc-200/80 text-zinc-700 rounded-lg transition-colors whitespace-nowrap"
-          >
-            מלא A-Z לפי סדר
-          </button>
-          <button
-            type="button"
-            onClick={() => onBulkAssignSequence('0123456789')}
-            className="px-3 py-1.5 text-xs font-medium bg-zinc-100 hover:bg-zinc-200/80 text-zinc-700 rounded-lg transition-colors whitespace-nowrap"
-          >
-            מלא 0-9
-          </button>
+          {diagnostics.selfIntersectionGlyphs > 0 && (
+            <div className="flex items-center gap-1 p-1 bg-zinc-100 rounded-lg">
+              <button
+                type="button"
+                onClick={() => setFilterMode('all')}
+                className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+                  filterMode === 'all' ? 'bg-white text-zinc-900 shadow-xs' : 'text-zinc-600'
+                }`}
+              >
+                הכל ({glyphs.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setFilterMode('issues')}
+                className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap flex items-center gap-1 ${
+                  filterMode === 'issues' ? 'bg-white text-amber-800 shadow-xs' : 'text-amber-700'
+                }`}
+              >
+                <AlertTriangle className="w-3 h-3" />
+                <span>לבדיקה ({diagnostics.selfIntersectionGlyphs})</span>
+              </button>
+            </div>
+          )}
 
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (customSequence.trim()) {
-                onBulkAssignSequence(customSequence.replace(/\s+/g, ''));
-              }
-            }}
-            className="flex items-center gap-1"
-          >
-            <input
-              type="text"
-              value={customSequence}
-              onChange={(e) => setCustomSequence(e.target.value)}
-              placeholder="רצף תווים מותאם..."
-              className="px-2.5 py-1.5 text-xs border border-zinc-200 rounded-lg focus:outline-none focus:border-[#2563EB] w-36"
-            />
+          {/* Quick Bulk Sequence Popover */}
+          <div className="relative" ref={bulkMenuRef}>
             <button
-              type="submit"
-              className="px-2.5 py-1.5 text-xs font-medium border border-zinc-200 hover:bg-zinc-50 rounded-lg text-zinc-700"
+              type="button"
+              onClick={() => setShowBulkMenu((v) => !v)}
+              className="px-3 py-1.5 text-xs font-medium border border-zinc-300 bg-white hover:bg-zinc-50 text-zinc-800 rounded-lg transition-colors flex items-center gap-1.5 whitespace-nowrap"
             >
-              החל
+              <ListChecks className="w-3.5 h-3.5 text-zinc-500" />
+              <span>שיוך תווים מהיר</span>
+              <ChevronDown className="w-3.5 h-3.5 text-zinc-500" />
             </button>
-          </form>
+
+            {showBulkMenu && (
+              <div className="absolute right-0 top-full mt-1.5 w-72 bg-white border border-zinc-200 rounded-xl p-3 shadow-lg z-20 space-y-2">
+                <p className="text-[11px] text-zinc-500">
+                  שייך תווים אוטומטית לפי סדר האותיות בתמונה:
+                </p>
+                <div className="grid grid-cols-1 gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onBulkAssignSequence('אבגדהוזחטיכךלמםנןסעפףצץקרשת');
+                      setShowBulkMenu(false);
+                    }}
+                    className="w-full text-right px-3 py-1.5 text-xs font-medium bg-zinc-50 hover:bg-zinc-100 text-zinc-800 rounded-lg transition-colors"
+                  >
+                    א-ת + אותיות סופיות (27 תווים)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onBulkAssignSequence('אבגדהוזחטיכלמנסעפצקרשת');
+                      setShowBulkMenu(false);
+                    }}
+                    className="w-full text-right px-3 py-1.5 text-xs font-medium bg-zinc-50 hover:bg-zinc-100 text-zinc-800 rounded-lg transition-colors"
+                  >
+                    א-ת רגילות בלבד (22 תווים)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onBulkAssignSequence('ABCDEFGHIJKLMNOPQRSTUVWXYZ');
+                      setShowBulkMenu(false);
+                    }}
+                    className="w-full text-right px-3 py-1.5 text-xs font-medium bg-zinc-50 hover:bg-zinc-100 text-zinc-800 rounded-lg transition-colors"
+                  >
+                    אנגלית A-Z
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onBulkAssignSequence('0123456789');
+                      setShowBulkMenu(false);
+                    }}
+                    className="w-full text-right px-3 py-1.5 text-xs font-medium bg-zinc-50 hover:bg-zinc-100 text-zinc-800 rounded-lg transition-colors"
+                  >
+                    ספרות 0-9
+                  </button>
+                </div>
+
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    if (customSequence.trim()) {
+                      onBulkAssignSequence(customSequence.replace(/\s+/g, ''));
+                      setShowBulkMenu(false);
+                    }
+                  }}
+                  className="pt-2 border-t border-zinc-200 flex items-center gap-1.5"
+                >
+                  <input
+                    type="text"
+                    value={customSequence}
+                    onChange={(e) => setCustomSequence(e.target.value)}
+                    placeholder="רצף תווים משלך..."
+                    className="flex-1 min-w-0 px-2.5 py-1.5 text-xs border border-zinc-200 rounded-lg focus:outline-none focus:border-[#2563EB]"
+                  />
+                  <button
+                    type="submit"
+                    className="px-3 py-1.5 text-xs font-medium bg-[#09090B] text-white rounded-lg hover:bg-zinc-800"
+                  >
+                    החל
+                  </button>
+                </form>
+              </div>
+            )}
+          </div>
+
+          <button
+            type="button"
+            disabled={isRecognizingAi}
+            onClick={onRunAiRecognize}
+            className="px-3 py-1.5 text-xs font-medium border border-zinc-300 bg-white hover:bg-zinc-50 rounded-lg text-zinc-800 flex items-center gap-1.5 disabled:opacity-50 whitespace-nowrap"
+          >
+            <Sparkles className="w-3.5 h-3.5 text-[#2563EB]" />
+            <span>{isRecognizingAi ? 'מזהה תווים...' : 'זיהוי אוטומטי (AI)'}</span>
+          </button>
         </div>
 
         <div className="flex items-center gap-2.5 flex-wrap">
           <div className="flex items-center gap-1.5 border border-zinc-200 rounded-lg px-2 py-1 bg-zinc-50">
-            <span className="text-[11px] text-zinc-600 whitespace-nowrap">גודל כל האותיות:</span>
+            <span className="text-[11px] text-zinc-600 whitespace-nowrap">גודל כללי:</span>
             <button
               type="button"
               onClick={() =>
@@ -177,11 +277,11 @@ export const StageGlyphGrid: React.FC<StageGlyphGridProps> = ({
                 })
               }
               className="p-1 rounded hover:bg-zinc-200/80 text-zinc-700"
-              title="הקטן את כל האותיות בפונט"
+              title="הקטן את כל האותיות"
             >
               <Minus className="w-3 h-3" />
             </button>
-            <span className="text-xs font-mono tabular-nums text-zinc-900 min-w-[44px] text-center">
+            <span className="text-xs font-mono tabular-nums text-zinc-900 min-w-[40px] text-center">
               {smoothSettings.targetCapHeight}
             </span>
             <button
@@ -193,14 +293,14 @@ export const StageGlyphGrid: React.FC<StageGlyphGridProps> = ({
                 })
               }
               className="p-1 rounded hover:bg-zinc-200/80 text-zinc-700"
-              title="הגדל את כל האותיות בפונט"
+              title="הגדל את כל האותיות"
             >
               <Plus className="w-3 h-3" />
             </button>
           </div>
 
           <div className="flex items-center gap-1.5 border border-zinc-200 rounded-lg px-2 py-1 bg-zinc-50">
-            <span className="text-[11px] text-zinc-600 whitespace-nowrap">עובי כללי:</span>
+            <span className="text-[11px] text-zinc-600 whitespace-nowrap">עובי:</span>
             <button
               type="button"
               onClick={() =>
@@ -210,11 +310,11 @@ export const StageGlyphGrid: React.FC<StageGlyphGridProps> = ({
                 })
               }
               className="p-1 rounded hover:bg-zinc-200/80 text-zinc-700"
-              title="דקק את כל האותיות בפונט"
+              title="דקק את כל האותיות"
             >
               <Minus className="w-3 h-3" />
             </button>
-            <span className="text-xs font-mono tabular-nums text-zinc-900 min-w-[38px] text-center" dir="ltr">
+            <span className="text-xs font-mono tabular-nums text-zinc-900 min-w-[32px] text-center" dir="ltr">
               {(smoothSettings.fontWeightDelta ?? 0) > 0
                 ? `+${smoothSettings.fontWeightDelta}`
                 : smoothSettings.fontWeightDelta ?? 0}
@@ -228,7 +328,7 @@ export const StageGlyphGrid: React.FC<StageGlyphGridProps> = ({
                 })
               }
               className="p-1 rounded hover:bg-zinc-200/80 text-zinc-700"
-              title="עבה את כל האותיות בפונט"
+              title="עבה את כל האותיות"
             >
               <Plus className="w-3 h-3" />
             </button>
@@ -236,30 +336,21 @@ export const StageGlyphGrid: React.FC<StageGlyphGridProps> = ({
 
           <button
             type="button"
-            disabled={isRecognizingAi}
-            onClick={onRunAiRecognize}
-            className="px-3 py-1.5 text-xs font-medium border border-zinc-300 bg-white hover:bg-zinc-50 rounded-lg text-zinc-800 flex items-center gap-1.5 disabled:opacity-50 whitespace-nowrap"
+            onClick={onGoToKerning}
+            className="px-4 py-1.5 text-xs font-semibold bg-[#2563EB] hover:bg-[#1D4ED8] text-white rounded-lg flex items-center gap-1.5 whitespace-nowrap"
           >
-            <Sparkles className="w-3.5 h-3.5 text-[#2563EB]" />
-            <span>{isRecognizingAi ? 'מזהה...' : 'זיהוי אוטומטי (AI)'}</span>
-          </button>
-          <button
-            type="button"
-            onClick={onGoToPreview}
-            className="px-3.5 py-1.5 text-xs font-medium bg-[#2563EB] hover:bg-[#1D4ED8] text-white rounded-lg flex items-center gap-1.5 whitespace-nowrap"
-          >
-            <Eye className="w-3.5 h-3.5" />
-            <span>בדיקת פונט חי</span>
+            <span>המשך לריווח וקרנינג</span>
+            <ChevronLeft className="w-3.5 h-3.5" />
           </button>
         </div>
       </div>
 
-      {/* Hebrew Unicode Coverage & Geometry Strip */}
+      {/* Hebrew Coverage Summary */}
       <div className="bg-white border border-zinc-200 rounded-xl px-5 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs">
         <div className="flex items-center gap-3 flex-wrap text-zinc-700">
-          <span className="font-medium text-zinc-900">כיסוי א״ב עברי:</span>
-          <span className="font-mono tabular-nums">
-            {diagnostics.basePresent}/22 אותיות · {diagnostics.sofiotPresent}/5 סופיות (ך ם ן ף ץ)
+          <span className="font-medium text-zinc-900">כיסוי עברית:</span>
+          <span className="tabular-nums">
+            {diagnostics.basePresent}/22 אותיות · {diagnostics.sofiotPresent}/5 סופיות
           </span>
           {diagnostics.missingAll.length > 0 && (
             <span className="text-zinc-500">
@@ -267,212 +358,354 @@ export const StageGlyphGrid: React.FC<StageGlyphGridProps> = ({
             </span>
           )}
         </div>
-        <div className="flex items-center gap-4 text-zinc-600 font-mono tabular-nums">
-          {diagnostics.medianStroke > 0 && (
-            <span>חציון עובי קו: {diagnostics.medianStroke.toFixed(1)}px</span>
-          )}
-          {diagnostics.selfIntersectionGlyphs > 0 && (
-            <span className="text-amber-700 font-sans font-medium flex items-center gap-1">
-              <AlertTriangle className="w-3.5 h-3.5" />
-              <span>{diagnostics.selfIntersectionGlyphs} גליפים עם הצטלבות עצמית</span>
-            </span>
-          )}
+        <div className="flex items-center gap-4 text-zinc-500 tabular-nums">
+          <span>לחץ על ציור של אות כדי לערוך את הקווים או לפצל שתי אותיות מחוברות</span>
         </div>
       </div>
 
-      {/* Main Split: Grid + Precision Inspector */}
+      {/* Main Split: Grid + Streamlined Inspector */}
       <div className="grid grid-cols-1 lg:grid-cols-[1fr_380px] gap-6 items-start">
         {/* Glyph Grid */}
         <div className="bg-white border border-zinc-200 rounded-xl p-4">
-          <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 xl:grid-cols-6 gap-3">
-            {filteredGlyphs.map((g) => {
-              const isSelected = selectedGlyph?.id === g.id;
-              const vbWidth = Math.max(820, g.advanceWidth + 60);
+          {filteredGlyphs.length === 0 ? (
+            <div className="py-12 text-center space-y-2 text-sm text-zinc-500">
+              <p>לא נמצאו אותיות התואמות לסינון הנוכחי.</p>
+              <button
+                type="button"
+                onClick={() => {
+                  setSearchQuery('');
+                  setFilterMode('all');
+                }}
+                className="text-xs font-medium text-[#2563EB] hover:underline"
+              >
+                הצג את כל האותיות
+              </button>
+            </div>
+          ) : (
+            <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 xl:grid-cols-6 gap-3">
+              {filteredGlyphs.map((g) => {
+                const isSelected = selectedGlyph?.id === g.id;
+                const cardBounds = g.fontPathD ? measureSvgPathBounds(g.fontPathD) : null;
+                const vbMinX = Math.min(
+                  -60,
+                  Math.floor(g.leftSideBearing) - 40,
+                  cardBounds && cardBounds.valid ? Math.floor(cardBounds.minX) - 30 : -60
+                );
+                const vbMaxX = Math.max(
+                  g.advanceWidth + 60,
+                  cardBounds && cardBounds.valid ? Math.ceil(cardBounds.maxX) + 30 : g.advanceWidth + 60
+                );
+                const vbWidth = Math.max(820, vbMaxX - vbMinX);
 
-              return (
-                <div
-                  key={g.id}
-                  onClick={() => setSelectedId(g.id)}
-                  className={`group cursor-pointer rounded-lg border p-2.5 transition-colors flex flex-col justify-between ${
-                    isSelected
-                      ? 'border-[#2563EB] bg-blue-50/30'
-                      : 'border-zinc-200 hover:border-zinc-300 bg-white'
-                  } ${!g.enabled ? 'opacity-45' : ''}`}
-                >
-                  <div className="flex items-center justify-between gap-1 mb-1.5">
-                    <input
-                      type="text"
-                      maxLength={2}
-                      value={g.char}
-                      onClick={(e) => e.stopPropagation()}
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        const cp = val.codePointAt(0) ?? g.unicode;
-                        onUpdateGlyph(g.id, {
-                          char: val,
-                          unicode: cp,
-                          name: `uni${cp.toString(16).toUpperCase().padStart(4, '0')}`,
-                        });
-                      }}
-                      className="w-9 h-7 text-center text-sm font-bold text-zinc-900 bg-zinc-100 border border-zinc-200 rounded focus:outline-none focus:border-[#2563EB]"
-                      aria-label="תו מוקצה לגליף"
-                    />
-                    <span className="text-[11px] font-mono tabular-nums text-zinc-400">
-                      U+{g.unicode.toString(16).toUpperCase().padStart(4, '0')}
-                    </span>
-                  </div>
-
+                return (
                   <div
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setSelectedId(g.id);
-                      onOpenContourEditor(g.id);
-                    }}
-                    title="לחץ לעריכת קווי מתאר, פיצול ומיקום בשורה"
-                    className="h-24 vector-grid-bg rounded border border-zinc-100 hover:border-[#2563EB] flex items-center justify-center p-1.5 transition-colors"
+                    key={g.id}
+                    onClick={() => setSelectedId(g.id)}
+                    className={`group cursor-pointer rounded-lg border p-2.5 transition-colors flex flex-col justify-between ${
+                      isSelected
+                        ? 'border-[#2563EB] bg-blue-50/30'
+                        : 'border-zinc-200 hover:border-zinc-300 bg-white'
+                    } ${!g.enabled ? 'opacity-45' : ''}`}
                   >
-                    <svg viewBox={`-30 -920 ${vbWidth} 1200`} className="w-full h-full">
-                      <line
-                        x1={-30}
-                        y1={-700}
-                        x2={vbWidth - 30}
-                        y2={-700}
-                        stroke="#93C5FD"
-                        strokeWidth={6}
-                        strokeDasharray="18 14"
-                        opacity={0.75}
+                    <div className="flex items-center justify-between gap-1 mb-1.5">
+                      <input
+                        type="text"
+                        maxLength={2}
+                        value={g.char}
+                        onClick={(e) => e.stopPropagation()}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          const cp = val.codePointAt(0) ?? g.unicode;
+                          onUpdateGlyph(g.id, {
+                            char: val,
+                            unicode: cp,
+                            name: `uni${cp.toString(16).toUpperCase().padStart(4, '0')}`,
+                          });
+                        }}
+                        className="w-9 h-8 text-center text-sm font-bold text-zinc-900 bg-zinc-100 border border-zinc-200 rounded focus:outline-none focus:border-[#2563EB]"
+                        aria-label="תו מוקצה לגליף"
                       />
-                      <line
-                        x1={-30}
-                        y1={0}
-                        x2={vbWidth - 30}
-                        y2={0}
-                        stroke="#22C55E"
-                        strokeWidth={7}
-                        opacity={0.55}
-                      />
-                      <g transform="scale(1, -1)">
-                        <path d={g.fontPathD} fill="#09090B" fillRule="evenodd" />
-                      </g>
-                    </svg>
-                  </div>
+                      <span className="text-[11px] font-mono tabular-nums text-zinc-400">
+                        U+{g.unicode.toString(16).toUpperCase().padStart(4, '0')}
+                      </span>
+                    </div>
 
-                  <div className="mt-1.5 flex items-center justify-between text-[11px] text-zinc-500 font-mono tabular-nums">
-                    <span className="flex items-center gap-1">
-                      <span>{g.nodeCountSmooth} צמתים</span>
-                      {g.hasSelfIntersection && (
-                        <AlertTriangle
-                          className="w-3 h-3 text-amber-600"
-                          aria-label="זוהתה הצטלבות עצמית בקונטור"
+                    <div
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setSelectedId(g.id);
+                        onOpenContourEditor(g.id);
+                      }}
+                      title="לחץ לעריכת קווים, נקודות ומיקום בשורה"
+                      className="h-24 vector-grid-bg rounded border border-zinc-100 hover:border-[#2563EB] flex items-center justify-center p-1.5 transition-colors"
+                    >
+                      <svg viewBox={`${vbMinX} -920 ${vbWidth} 1200`} className="w-full h-full">
+                        <line
+                          x1={vbMinX}
+                          y1={-700}
+                          x2={vbMinX + vbWidth}
+                          y2={-700}
+                          stroke="#93C5FD"
+                          strokeWidth={6}
+                          strokeDasharray="18 14"
+                          opacity={0.75}
                         />
-                      )}
-                    </span>
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onUpdateGlyph(g.id, { enabled: !g.enabled });
-                        }}
-                        className="text-zinc-400 hover:text-zinc-900"
-                        title={g.enabled ? 'כלול בפונט (הסתר מייצוא)' : 'מוחרג מייצוא (הפעל)'}
-                      >
-                        {g.enabled ? (
-                          <Check className="w-3.5 h-3.5 text-emerald-600" />
-                        ) : (
-                          <Ban className="w-3.5 h-3.5 text-zinc-400" />
+                        <line
+                          x1={vbMinX}
+                          y1={0}
+                          x2={vbMinX + vbWidth}
+                          y2={0}
+                          stroke="#22C55E"
+                          strokeWidth={7}
+                          opacity={0.55}
+                        />
+                        <line
+                          x1={0}
+                          y1={-900}
+                          x2={0}
+                          y2={240}
+                          stroke="#CBD5E1"
+                          strokeWidth={5}
+                          strokeDasharray="16 14"
+                        />
+                        <line
+                          x1={g.advanceWidth}
+                          y1={-900}
+                          x2={g.advanceWidth}
+                          y2={240}
+                          stroke="#CBD5E1"
+                          strokeWidth={5}
+                          strokeDasharray="16 14"
+                        />
+                        <g transform="scale(1, -1)">
+                          <path d={g.fontPathD} fill="#09090B" fillRule="evenodd" />
+                        </g>
+                      </svg>
+                    </div>
+
+                    <div className="mt-1.5 flex items-center justify-between text-[11px] text-zinc-500 tabular-nums">
+                      <span className="flex items-center gap-1">
+                        {g.hasSelfIntersection && (
+                          <AlertTriangle
+                            className="w-3.5 h-3.5 text-amber-600"
+                            aria-label="זוהתה הצטלבות בקו המתאר"
+                          />
                         )}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onDeleteGlyph(g.id);
-                        }}
-                        className="text-zinc-400 hover:text-red-600 transition-colors"
-                        title="מחק גליף לצמיתות"
-                        aria-label="מחק גליף לצמיתות"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
+                        <span>{g.enabled ? 'כלול' : 'מוחרג'}</span>
+                      </span>
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onUpdateGlyph(g.id, { enabled: !g.enabled });
+                          }}
+                          className="p-1 text-zinc-500 hover:text-zinc-900 rounded"
+                          title={g.enabled ? 'הסתר מהפונט' : 'כלול בפונט'}
+                        >
+                          {g.enabled ? (
+                            <Check className="w-3.5 h-3.5 text-emerald-600" />
+                          ) : (
+                            <Ban className="w-3.5 h-3.5 text-zinc-400" />
+                          )}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onDeleteGlyph(g.id);
+                          }}
+                          className="p-1 text-zinc-400 hover:text-red-600 rounded transition-colors"
+                          title="מחק אות מהפונט"
+                          aria-label="מחק אות מהפונט"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
                     </div>
                   </div>
-                </div>
-              );
-            })}
-          </div>
+                );
+              })}
+            </div>
+          )}
         </div>
 
-        {/* Precision Before/After Vector Inspector */}
+        {/* Streamlined Right Inspector */}
         {selectedGlyph && (
-          <aside className="bg-white border border-zinc-200 rounded-xl p-5 space-y-5 lg:sticky lg:top-6">
-            <div className="flex items-center justify-between">
-              <div className="space-y-0.5">
-                <h3 className="text-sm font-semibold text-zinc-900">בדיקת חלקות והשגחה</h3>
+          <aside className="bg-white border border-zinc-200 rounded-xl p-5 space-y-4 lg:sticky lg:top-20">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-semibold text-zinc-900">
+                  עריכת האות &quot;{selectedGlyph.char}&quot;
+                </h3>
                 <p className="text-xs text-zinc-500 font-mono tabular-nums">
-                  {selectedGlyph.name} · צמתים: {selectedGlyph.nodeCountRaw} → {selectedGlyph.nodeCountSmooth}
-                  {selectedGlyph.strokeWeightPx
-                    ? ` · עובי ${selectedGlyph.strokeWeightPx.toFixed(1)}px`
-                    : ''}
+                  {selectedGlyph.name} · {selectedGlyph.nodeCountSmooth} נקודות
                 </p>
               </div>
               <button
                 type="button"
-                onClick={() => setShowRawOverlay((v) => !v)}
-                className={`px-2.5 py-1 text-xs font-medium rounded-md border transition-colors flex items-center gap-1 ${
-                  showRawOverlay
-                    ? 'border-[#2563EB] bg-blue-50 text-[#1D4ED8]'
-                    : 'border-zinc-200 text-zinc-600'
+                onClick={() => onUpdateGlyph(selectedGlyph.id, { enabled: !selectedGlyph.enabled })}
+                className={`px-2.5 py-1 text-xs font-medium rounded-md border transition-colors ${
+                  selectedGlyph.enabled
+                    ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                    : 'border-zinc-200 bg-zinc-50 text-zinc-600'
                 }`}
               >
-                <Layers className="w-3.5 h-3.5" />
-                <span>השוואת גבשושים</span>
+                {selectedGlyph.enabled ? 'כלול בפונט' : 'מוחרג'}
               </button>
             </div>
 
             {selectedGlyph.hasSelfIntersection && (
               <div className="px-3 py-2 bg-amber-50 border border-amber-200 rounded-lg text-xs text-amber-900 flex items-center gap-2">
                 <AlertTriangle className="w-4 h-4 shrink-0 text-amber-600" />
-                <span>
-                  זוהתה הצטלבות עצמית בקונטור ({selectedGlyph.selfIntersectionCount || 1}). מומלץ להחליק או לנקות כתמים זעירים.
-                </span>
+                <span>יש קו חופף באות זו. פתח את העורך הידני ולחץ &quot;החלק ומרק&quot;.</span>
               </div>
             )}
 
-            {/* Side-by-Side Raster vs Vector */}
-            <div className="grid grid-cols-2 gap-3">
-              <div className="space-y-1">
-                <span className="text-[11px] font-medium text-zinc-500">מקור (ראסטר)</span>
-                <div className="h-32 raster-checker-bg rounded-lg border border-zinc-200 flex items-center justify-center p-2">
-                  {(selectedGlyph.rawPreviewDataUrl || selectedGlyph.previewDataUrl) && (
+            {/* Unified Single Viewer */}
+            <div className="space-y-2">
+              <div className="grid grid-cols-3 gap-1 p-1 bg-zinc-100 rounded-lg">
+                <button
+                  type="button"
+                  onClick={() => setInspectorView('overlay')}
+                  className={`px-2 py-1 text-xs font-medium rounded-md transition-colors ${
+                    inspectorView === 'overlay' ? 'bg-white text-zinc-900 shadow-xs' : 'text-zinc-600'
+                  }`}
+                >
+                  השוואת קווים
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setInspectorView('vector')}
+                  className={`px-2 py-1 text-xs font-medium rounded-md transition-colors ${
+                    inspectorView === 'vector' ? 'bg-white text-zinc-900 shadow-xs' : 'text-zinc-600'
+                  }`}
+                >
+                  מיקום ומרווח
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setInspectorView('source')}
+                  className={`px-2 py-1 text-xs font-medium rounded-md transition-colors ${
+                    inspectorView === 'source' ? 'bg-white text-zinc-900 shadow-xs' : 'text-zinc-600'
+                  }`}
+                >
+                  תמונת מקור
+                </button>
+              </div>
+
+              <div
+                onClick={() => onOpenContourEditor(selectedGlyph.id)}
+                title="לחץ לפתיחת עורך הנקודות המלא"
+                className={`h-48 rounded-lg border border-zinc-200 flex items-center justify-center p-4 cursor-pointer hover:border-[#2563EB] transition-colors ${
+                  inspectorView === 'source' ? 'raster-checker-bg' : 'vector-grid-bg'
+                }`}
+              >
+                {inspectorView === 'source' ? (
+                  (selectedGlyph.rawPreviewDataUrl || selectedGlyph.previewDataUrl) && (
                     <img
                       src={selectedGlyph.rawPreviewDataUrl || selectedGlyph.previewDataUrl}
                       alt={selectedGlyph.char}
                       className="max-w-full max-h-full object-contain"
                     />
-                  )}
-                </div>
-              </div>
-              <div className="space-y-1">
-                <span className="text-[11px] font-medium text-zinc-500">וקטור מוחלק (נקי)</span>
-                <div className="h-32 vector-grid-bg rounded-lg border border-zinc-200 flex items-center justify-center p-2">
+                  )
+                ) : inspectorView === 'vector' ? (
+                  (() => {
+                    const b = selectedGlyph.fontPathD
+                      ? measureSvgPathBounds(selectedGlyph.fontPathD)
+                      : null;
+                    const minX = Math.min(
+                      -120,
+                      Math.floor(selectedGlyph.leftSideBearing) - 60,
+                      b && b.valid ? Math.floor(b.minX) - 60 : -120
+                    );
+                    const maxX = Math.max(
+                      selectedGlyph.advanceWidth + 120,
+                      b && b.valid ? Math.ceil(b.maxX) + 60 : selectedGlyph.advanceWidth + 120
+                    );
+                    const width = Math.max(920, maxX - minX);
+                    return (
+                      <svg viewBox={`${minX} -940 ${width} 1240`} className="w-full h-full">
+                        <rect
+                          x={0}
+                          y={-900}
+                          width={selectedGlyph.advanceWidth}
+                          height={1160}
+                          fill="rgba(37, 99, 235, 0.045)"
+                        />
+                        <line
+                          x1={minX}
+                          y1={-smoothSettings.targetCapHeight}
+                          x2={minX + width}
+                          y2={-smoothSettings.targetCapHeight}
+                          stroke="#93C5FD"
+                          strokeWidth={5}
+                          strokeDasharray="16 12"
+                        />
+                        <line
+                          x1={minX}
+                          y1={0}
+                          x2={minX + width}
+                          y2={0}
+                          stroke="#22C55E"
+                          strokeWidth={6}
+                          opacity={0.75}
+                        />
+                        <line
+                          x1={0}
+                          y1={-900}
+                          x2={0}
+                          y2={260}
+                          stroke="#2563EB"
+                          strokeWidth={6}
+                          strokeDasharray="14 10"
+                        />
+                        <line
+                          x1={selectedGlyph.advanceWidth}
+                          y1={-900}
+                          x2={selectedGlyph.advanceWidth}
+                          y2={260}
+                          stroke="#2563EB"
+                          strokeWidth={6}
+                          strokeDasharray="14 10"
+                        />
+                        <g transform="scale(1, -1)">
+                          <path d={selectedGlyph.fontPathD} fill="#09090B" fillRule="evenodd" />
+                        </g>
+                      </svg>
+                    );
+                  })()
+                ) : (
                   <svg
                     viewBox={`0 0 ${selectedGlyph.bbox.width + 8} ${selectedGlyph.bbox.height + 8}`}
                     className="w-full h-full"
                   >
-                    <path d={selectedGlyph.smoothSvgPath} fill="#09090B" fillRule="evenodd" />
+                    <path
+                      d={selectedGlyph.rawSvgPath}
+                      fill="none"
+                      stroke="#A1A1AA"
+                      strokeWidth={Math.max(1, selectedGlyph.bbox.width / 80)}
+                      strokeDasharray="2 2"
+                    />
+                    <path
+                      d={selectedGlyph.smoothSvgPath}
+                      fill="rgba(37, 99, 235, 0.12)"
+                      stroke="#2563EB"
+                      strokeWidth={Math.max(1.2, selectedGlyph.bbox.width / 65)}
+                      fillRule="evenodd"
+                    />
                   </svg>
-                </div>
+                )}
               </div>
             </div>
 
             <button
               type="button"
               onClick={() => onOpenContourEditor(selectedGlyph.id)}
-              className="w-full py-2 px-3 text-xs font-semibold bg-[#2563EB] hover:bg-[#1D4ED8] text-white rounded-lg transition-colors flex items-center justify-center gap-1.5"
+              className="w-full py-2.5 px-3 text-xs font-semibold bg-[#2563EB] hover:bg-[#1D4ED8] text-white rounded-lg transition-colors flex items-center justify-center gap-1.5"
             >
               <PenTool className="w-3.5 h-3.5" />
-              <span>פתח עורך קווי מתאר ומיקום בשורה</span>
+              <span>ערוך נקודות, קווים ומיקום בשורה</span>
             </button>
 
             <div className="grid grid-cols-3 gap-2">
@@ -480,18 +713,18 @@ export const StageGlyphGrid: React.FC<StageGlyphGridProps> = ({
                 type="button"
                 disabled={selectedGlyph.bbox.width < 10}
                 onClick={() => onSplitGlyph(selectedGlyph.id)}
-                className="py-1.5 px-2 text-xs font-medium border border-amber-300 bg-amber-50/70 hover:bg-amber-100/70 text-amber-900 rounded-lg transition-colors flex items-center justify-center gap-1 disabled:opacity-40 whitespace-nowrap"
-                title="פיצול גליף לשני תווים אם שתי אותיות חוברו בטעות"
+                className="py-1.5 px-2 text-xs font-medium border border-zinc-300 bg-white hover:bg-zinc-50 text-zinc-800 rounded-lg transition-colors flex items-center justify-center gap-1 disabled:opacity-40 whitespace-nowrap"
+                title="פצל שתי אותיות שחוברו בטעות"
               >
-                <Scissors className="w-3.5 h-3.5" />
-                <span>פצל אותיות</span>
+                <Scissors className="w-3.5 h-3.5 text-amber-600" />
+                <span>פצל אות</span>
               </button>
               <button
                 type="button"
                 disabled={glyphs.findIndex((x) => x.id === selectedGlyph.id) >= glyphs.length - 1}
                 onClick={() => onMergeWithNext(selectedGlyph.id)}
                 className="py-1.5 px-2 text-xs font-medium border border-zinc-300 bg-white hover:bg-zinc-50 text-zinc-800 rounded-lg transition-colors flex items-center justify-center gap-1 disabled:opacity-40 whitespace-nowrap"
-                title="חיבור עם התא הבא אם אות התפצלה לשני חלקים"
+                title="אחד עם האות הבאה אם אות התפצלה לשני חלקים"
               >
                 <Merge className="w-3.5 h-3.5 text-zinc-500" />
                 <span>אחד עם הבא</span>
@@ -500,86 +733,39 @@ export const StageGlyphGrid: React.FC<StageGlyphGridProps> = ({
                 type="button"
                 onClick={() => onDeleteGlyph(selectedGlyph.id)}
                 className="py-1.5 px-2 text-xs font-medium border border-red-200 bg-red-50/60 hover:bg-red-100/70 text-red-700 rounded-lg transition-colors flex items-center justify-center gap-1 whitespace-nowrap"
-                title="מחיקה מלאה של הגליף מהפונט (ללא השארת רווח)"
+                title="מחק אות זו מהפונט"
               >
                 <Trash2 className="w-3.5 h-3.5" />
-                <span>מחק גליף</span>
+                <span>מחק</span>
               </button>
             </div>
 
-            {/* Large Curve Overlay View */}
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between text-xs text-zinc-500">
-                <span>קו מתאר: כחול = חלק · אפור = גולמי</span>
-              </div>
-              <div className="h-52 vector-grid-bg rounded-lg border border-zinc-200 flex items-center justify-center p-4">
-                <svg
-                  viewBox={`0 0 ${selectedGlyph.bbox.width + 8} ${selectedGlyph.bbox.height + 8}`}
-                  className="w-full h-full"
-                >
-                  {showRawOverlay && (
-                    <path
-                      d={selectedGlyph.rawSvgPath}
-                      fill="none"
-                      stroke="#A1A1AA"
-                      strokeWidth={Math.max(1, selectedGlyph.bbox.width / 80)}
-                      strokeDasharray="2 2"
-                    />
-                  )}
-                  <path
-                    d={selectedGlyph.smoothSvgPath}
-                    fill="rgba(37, 99, 235, 0.12)"
-                    stroke="#2563EB"
-                    strokeWidth={Math.max(1.2, selectedGlyph.bbox.width / 65)}
-                    fillRule="evenodd"
-                  />
-                </svg>
-              </div>
-            </div>
+            <hr className="border-zinc-200" />
 
-            {/* Glyph Parameters */}
-            <div className="space-y-3 pt-1">
-              <div className="grid grid-cols-2 gap-3">
-                <label className="block space-y-1">
-                  <span className="text-xs text-zinc-600">תו משויך</span>
-                  <input
-                    type="text"
-                    maxLength={2}
-                    value={selectedGlyph.char}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      const cp = val.codePointAt(0) ?? selectedGlyph.unicode;
-                      onUpdateGlyph(selectedGlyph.id, {
-                        char: val,
-                        unicode: cp,
-                        name: `uni${cp.toString(16).toUpperCase().padStart(4, '0')}`,
-                      });
-                    }}
-                    className="w-full px-3 py-1.5 text-sm font-bold border border-zinc-200 rounded-lg focus:outline-none focus:border-[#2563EB]"
-                  />
-                </label>
+            {/* Everyday Glyph Sizing & Position */}
+            <div className="space-y-3">
+              <label className="flex items-center justify-between gap-3">
+                <span className="text-xs text-zinc-700">האות במקלדת</span>
+                <input
+                  type="text"
+                  maxLength={2}
+                  value={selectedGlyph.char}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    const cp = val.codePointAt(0) ?? selectedGlyph.unicode;
+                    onUpdateGlyph(selectedGlyph.id, {
+                      char: val,
+                      unicode: cp,
+                      name: `uni${cp.toString(16).toUpperCase().padStart(4, '0')}`,
+                    });
+                  }}
+                  className="w-20 px-3 py-1 text-center text-sm font-bold border border-zinc-200 rounded-lg focus:outline-none focus:border-[#2563EB]"
+                />
+              </label>
 
-                <label className="block space-y-1">
-                  <span className="text-xs text-zinc-600">סטטוס בפונט</span>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onUpdateGlyph(selectedGlyph.id, { enabled: !selectedGlyph.enabled })
-                    }
-                    className={`w-full px-3 py-1.5 text-xs font-medium rounded-lg border transition-colors ${
-                      selectedGlyph.enabled
-                        ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
-                        : 'border-zinc-200 bg-zinc-50 text-zinc-600'
-                    }`}
-                  >
-                    {selectedGlyph.enabled ? 'כלול בייצוא' : 'מוחרג מייצוא'}
-                  </button>
-                </label>
-              </div>
-
-              <div className="space-y-1.5 border border-zinc-200 rounded-lg p-3 bg-zinc-50/70">
+              <div className="space-y-1">
                 <div className="flex items-center justify-between text-xs">
-                  <span className="font-medium text-zinc-800">גודל אות זו</span>
+                  <span className="text-zinc-700">גודל אות זו</span>
                   <div className="flex items-center gap-1.5">
                     <button
                       type="button"
@@ -588,8 +774,7 @@ export const StageGlyphGrid: React.FC<StageGlyphGridProps> = ({
                           scalePercent: Math.max(40, (selectedGlyph.scalePercent || 100) - 5),
                         })
                       }
-                      className="px-1.5 py-0.5 rounded border border-zinc-300 bg-white hover:bg-zinc-100 text-zinc-700"
-                      title="הקטן אות ב-5%"
+                      className="p-1 rounded border border-zinc-200 bg-white hover:bg-zinc-100 text-zinc-700"
                     >
                       <Minus className="w-3 h-3" />
                     </button>
@@ -603,8 +788,7 @@ export const StageGlyphGrid: React.FC<StageGlyphGridProps> = ({
                           scalePercent: Math.min(180, (selectedGlyph.scalePercent || 100) + 5),
                         })
                       }
-                      className="px-1.5 py-0.5 rounded border border-zinc-300 bg-white hover:bg-zinc-100 text-zinc-700"
-                      title="הגדל אות ב-5%"
+                      className="p-1 rounded border border-zinc-200 bg-white hover:bg-zinc-100 text-zinc-700"
                     >
                       <Plus className="w-3 h-3" />
                     </button>
@@ -634,12 +818,11 @@ export const StageGlyphGrid: React.FC<StageGlyphGridProps> = ({
 
               <label className="block space-y-1">
                 <div className="flex justify-between text-xs">
-                  <span className="text-zinc-600">מיקום אנכי בשורה (גובה)</span>
+                  <span className="text-zinc-700">גובה בשורה</span>
                   <span className="font-mono tabular-nums text-zinc-500" dir="ltr">
                     {selectedGlyph.verticalOffset >= 0
                       ? `+${selectedGlyph.verticalOffset}`
-                      : selectedGlyph.verticalOffset}{' '}
-                    UPM
+                      : selectedGlyph.verticalOffset}
                   </span>
                 </div>
                 <input
@@ -648,29 +831,10 @@ export const StageGlyphGrid: React.FC<StageGlyphGridProps> = ({
                   max={450}
                   step={5}
                   value={selectedGlyph.verticalOffset}
-                  onChange={(e) =>
-                    onUpdateGlyph(selectedGlyph.id, { verticalOffset: Number(e.target.value) })
-                  }
-                  className="w-full accent-[#2563EB]"
-                />
-              </label>
-
-              <label className="block space-y-1">
-                <div className="flex justify-between text-xs">
-                  <span className="text-zinc-600">רוחב התקדמות (Advance Width)</span>
-                  <span className="font-mono tabular-nums text-zinc-500">
-                    {selectedGlyph.advanceWidth} UPM
-                  </span>
-                </div>
-                <input
-                  type="range"
-                  min={140}
-                  max={1500}
-                  step={10}
-                  value={selectedGlyph.advanceWidth}
-                  onChange={(e) =>
-                    onUpdateGlyph(selectedGlyph.id, { advanceWidth: Number(e.target.value) })
-                  }
+                  onChange={(e) => {
+                    onUpdateGlyph(selectedGlyph.id, { verticalOffset: Number(e.target.value) });
+                    setInspectorView('vector');
+                  }}
                   className="w-full accent-[#2563EB]"
                 />
               </label>
@@ -686,51 +850,126 @@ export const StageGlyphGrid: React.FC<StageGlyphGridProps> = ({
                     : measured && measured.valid
                     ? Math.round(selectedGlyph.advanceWidth - measured.maxX)
                     : Math.round(selectedGlyph.leftSideBearing);
+                const lsbVal = Math.round(selectedGlyph.leftSideBearing);
+                const clampedRsb = Math.max(-280, Math.min(400, rsbVal));
+                const clampedLsb = Math.max(-280, Math.min(400, lsbVal));
                 return (
                   <>
-                    <label className="block space-y-1">
-                      <div className="flex justify-between text-xs">
-                        <span className="text-zinc-600">רווח מימין לאות (RSB)</span>
-                        <span className="font-mono tabular-nums text-zinc-500">
-                          {rsbVal} UPM
-                        </span>
+                    <div className="grid grid-cols-2 gap-3">
+                      <div className="space-y-1.5">
+                        <div className="flex items-center justify-between text-xs gap-1">
+                          <span className="text-zinc-700">רווח מימין</span>
+                          <input
+                            type="number"
+                            min={-280}
+                            max={400}
+                            step={5}
+                            value={rsbVal}
+                            onChange={(e) => {
+                              const n = Number(e.target.value);
+                              if (!Number.isFinite(n)) return;
+                              onUpdateGlyph(selectedGlyph.id, {
+                                rightSideBearing: Math.max(-280, Math.min(400, Math.round(n))),
+                              });
+                              setInspectorView('vector');
+                            }}
+                            dir="ltr"
+                            className="w-14 px-1 py-0.5 text-center font-mono tabular-nums text-xs border border-zinc-200 rounded focus:outline-none focus:border-[#2563EB]"
+                            aria-label="רווח מימין"
+                          />
+                        </div>
+                        <input
+                          type="range"
+                          min={-280}
+                          max={400}
+                          step={2}
+                          value={clampedRsb}
+                          onChange={(e) => {
+                            onUpdateGlyph(selectedGlyph.id, {
+                              rightSideBearing: Number(e.target.value),
+                            });
+                            setInspectorView('vector');
+                          }}
+                          className="w-full accent-[#2563EB]"
+                        />
                       </div>
-                      <input
-                        type="range"
-                        min={-80}
-                        max={300}
-                        step={4}
-                        value={rsbVal}
-                        onChange={(e) =>
-                          onUpdateGlyph(selectedGlyph.id, {
-                            rightSideBearing: Number(e.target.value),
-                          })
-                        }
-                        className="w-full accent-[#2563EB]"
-                      />
-                    </label>
 
-                    <label className="block space-y-1">
-                      <div className="flex justify-between text-xs">
-                        <span className="text-zinc-600">רווח משמאל לאות (LSB)</span>
-                        <span className="font-mono tabular-nums text-zinc-500">
-                          {Math.round(selectedGlyph.leftSideBearing)} UPM
-                        </span>
+                      <div className="space-y-1.5">
+                        <div className="flex items-center justify-between text-xs gap-1">
+                          <span className="text-zinc-700">רווח משמאל</span>
+                          <input
+                            type="number"
+                            min={-280}
+                            max={400}
+                            step={5}
+                            value={lsbVal}
+                            onChange={(e) => {
+                              const n = Number(e.target.value);
+                              if (!Number.isFinite(n)) return;
+                              onUpdateGlyph(selectedGlyph.id, {
+                                leftSideBearing: Math.max(-280, Math.min(400, Math.round(n))),
+                              });
+                              setInspectorView('vector');
+                            }}
+                            dir="ltr"
+                            className="w-14 px-1 py-0.5 text-center font-mono tabular-nums text-xs border border-zinc-200 rounded focus:outline-none focus:border-[#2563EB]"
+                            aria-label="רווח משמאל"
+                          />
+                        </div>
+                        <input
+                          type="range"
+                          min={-280}
+                          max={400}
+                          step={2}
+                          value={clampedLsb}
+                          onChange={(e) => {
+                            onUpdateGlyph(selectedGlyph.id, {
+                              leftSideBearing: Number(e.target.value),
+                            });
+                            setInspectorView('vector');
+                          }}
+                          className="w-full accent-[#2563EB]"
+                        />
                       </div>
-                      <input
-                        type="range"
-                        min={-80}
-                        max={300}
-                        step={4}
-                        value={Math.round(selectedGlyph.leftSideBearing)}
-                        onChange={(e) =>
-                          onUpdateGlyph(selectedGlyph.id, {
-                            leftSideBearing: Number(e.target.value),
-                          })
-                        }
-                        className="w-full accent-[#2563EB]"
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => setShowAdvancedMetrics((v) => !v)}
+                      className="w-full flex items-center justify-between text-xs text-zinc-500 hover:text-zinc-900 pt-1"
+                    >
+                      <span>מידות רוחב מתקדמות</span>
+                      <ChevronDown
+                        className={`w-3.5 h-3.5 transition-transform ${
+                          showAdvancedMetrics ? 'rotate-180' : ''
+                        }`}
                       />
-                    </label>
+                    </button>
+
+                    {showAdvancedMetrics && (
+                      <label className="block space-y-1 pt-1">
+                        <div className="flex justify-between text-xs">
+                          <span className="text-zinc-600">רוחב תיבה כולל (Advance)</span>
+                          <span className="font-mono tabular-nums text-zinc-500">
+                            {selectedGlyph.advanceWidth} UPM
+                          </span>
+                        </div>
+                        <input
+                          type="range"
+                          min={40}
+                          max={1500}
+                          step={10}
+                          value={selectedGlyph.advanceWidth}
+                          onChange={(e) => {
+                            onUpdateGlyph(selectedGlyph.id, {
+                              advanceWidth: Number(e.target.value),
+                            });
+                            setInspectorView('vector');
+                          }}
+                          className="w-full accent-[#2563EB]"
+                        />
+                      </label>
+                    )}
                   </>
                 );
               })()}

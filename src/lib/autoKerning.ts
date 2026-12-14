@@ -3,21 +3,22 @@ import type { ExtractedGlyph, KerningPair } from '../types/font';
 
 const SLICES = 36;
 const RASTER_SIZE = 120;
-const Y_MIN = -180;
-const Y_MAX = 820;
-const X_RANGE = 1350;
+const Y_MIN = -220;
+const Y_MAX = 860;
+const X_MIN_DEFAULT = -360;
+const X_MAX_DEFAULT = 1350;
 
 export interface GlyphContourProfile {
   char: string;
   advanceWidth: number;
-  leftEdges: number[]; // distance from x=0 to leftmost ink at each slice (Infinity if empty)
+  leftEdges: number[]; // distance from x=0 to leftmost ink at each slice (Infinity if empty; negative if overhanging left)
   rightEdges: number[]; // distance from rightmost ink to x=advanceWidth at each slice (Infinity if empty)
 }
 
 function drawPathOnCanvas(ctx: CanvasRenderingContext2D, fontPathD: string): void {
   if (!fontPathD.trim()) return;
   const abs = svgpath(fontPathD).abs().unshort().unarc().toString();
-  const tokens = abs.match(/[a-zA-Z]|[-+]?(?:\d*\.\d+|\d+)/g);
+  const tokens = abs.match(/[a-zA-Z]|[-+]?(?:\d*\.\d+|\d+)(?:[eE][-+]?\d+)?/g);
   if (!tokens) return;
 
   ctx.beginPath();
@@ -86,14 +87,18 @@ export function computeGlyphProfile(glyph: ExtractedGlyph): GlyphContourProfile 
   ctx.fillStyle = '#ffffff';
   ctx.fillRect(0, 0, RASTER_SIZE, RASTER_SIZE);
 
-  // Map font space (x: 0..X_RANGE, y: Y_MIN..Y_MAX Y-up) onto RASTER_SIZE x RASTER_SIZE
-  const scaleX = RASTER_SIZE / X_RANGE;
+  const xMin = Math.min(X_MIN_DEFAULT, Math.floor(glyph.leftSideBearing) - 60);
+  const xMax = Math.max(X_MAX_DEFAULT, glyph.advanceWidth + 240);
+  const xRange = Math.max(600, xMax - xMin);
+
+  // Map font space (x: xMin..xMax, y: Y_MIN..Y_MAX Y-up) onto RASTER_SIZE x RASTER_SIZE
+  const scaleX = RASTER_SIZE / xRange;
   const scaleY = RASTER_SIZE / (Y_MAX - Y_MIN);
 
   ctx.save();
   ctx.translate(0, RASTER_SIZE);
   ctx.scale(scaleX, -scaleY);
-  ctx.translate(0, -Y_MIN);
+  ctx.translate(-xMin, -Y_MIN);
   ctx.fillStyle = '#000000';
   drawPathOnCanvas(ctx, glyph.fontPathD);
   ctx.fill('evenodd');
@@ -118,8 +123,8 @@ export function computeGlyphProfile(glyph: ExtractedGlyph): GlyphContourProfile 
     }
 
     if (maxPx >= minPx) {
-      const leftUpm = (minPx / RASTER_SIZE) * X_RANGE;
-      const rightUpm = (maxPx / RASTER_SIZE) * X_RANGE;
+      const leftUpm = xMin + (minPx / RASTER_SIZE) * xRange;
+      const rightUpm = xMin + (maxPx / RASTER_SIZE) * xRange;
       leftEdges[s] = leftUpm;
       rightEdges[s] = glyph.advanceWidth - rightUpm;
     }
@@ -137,7 +142,7 @@ export function computeGlyphProfile(glyph: ExtractedGlyph): GlyphContourProfile 
  * Computes the minimum optical horizontal contour distance across matching vertical slices.
  * Uses slight vertical dilation (+/- 1 slice) so diagonal overhangs like 'A' & 'V' or 'ר' & 'י' don't collide.
  */
-function measureOpticalPairGap(
+export function measureOpticalPairGap(
   first: GlyphContourProfile,
   second: GlyphContourProfile,
   direction: 'rtl' | 'ltr'
@@ -267,15 +272,15 @@ export function optimizeOpticalSidebearings(
   const minR = validRight[0];
   const medR = validRight[Math.floor(validRight.length * 0.35)];
 
-  // Optical compensation: curved/diagonal sides pull closer to targetSideBearing
+  // Optical compensation: curved/diagonal overhanging sides pull closer to targetSideBearing
   const overhangL = Math.max(0, medL - minL);
   const overhangR = Math.max(0, medR - minR);
 
-  const newLsb = Math.max(20, Math.round(targetSideBearing - Math.min(35, overhangL * 0.25)));
-  const rsbTarget = Math.max(20, Math.round(targetSideBearing - Math.min(35, overhangR * 0.25)));
+  const newLsb = Math.max(-140, Math.round(targetSideBearing - Math.min(90, overhangL * 0.35)));
+  const rsbTarget = Math.max(-140, Math.round(targetSideBearing - Math.min(90, overhangR * 0.35)));
 
   const contourWidth = glyph.advanceWidth - minL - minR;
-  const newAdvance = Math.max(160, Math.round(newLsb + contourWidth + rsbTarget));
+  const newAdvance = Math.max(80, Math.round(newLsb + contourWidth + rsbTarget));
 
   return {
     leftSideBearing: newLsb,

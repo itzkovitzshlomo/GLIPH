@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { RefreshCw, Download } from 'lucide-react';
+import { RefreshCw, ChevronLeft } from 'lucide-react';
 import type { CompileFontResponse, ExtractedGlyph } from '../types/font';
 
 interface StageLiveTesterProps {
@@ -10,6 +10,7 @@ interface StageLiveTesterProps {
   compileError: string | null;
   direction: 'rtl' | 'ltr';
   onRecompile: () => void;
+  onGoToUpload: () => void;
   onGoToExport: () => void;
 }
 
@@ -21,6 +22,7 @@ export const StageLiveTester: React.FC<StageLiveTesterProps> = ({
   compileError,
   direction,
   onRecompile,
+  onGoToUpload,
   onGoToExport,
 }) => {
   const activeChars = useMemo(
@@ -36,7 +38,7 @@ export const StageLiveTester: React.FC<StageLiveTesterProps> = ({
     () =>
       direction === 'rtl'
         ? activeChars
-          ? `${activeChars}\nאבגדהוז חטיכלמנס עפצקרשת`
+          ? `${activeChars}\nדג סקרן שט בים מאוכזב ולפתע מצא חברה`
           : 'אבגדהוז חטיכלמנס עפצקרשת'
         : activeChars
         ? `${activeChars}\nThe quick brown fox jumps`
@@ -45,7 +47,7 @@ export const StageLiveTester: React.FC<StageLiveTesterProps> = ({
   );
 
   const [testText, setTestText] = useState(defaultText);
-  const [fontSize, setFontSize] = useState(72);
+  const [fontSize, setFontSize] = useState(64);
   const [letterSpacing, setLetterSpacing] = useState(0);
   const [lineHeight, setLineHeight] = useState(1.3);
   const [textDir, setTextDir] = useState<'rtl' | 'ltr'>(direction);
@@ -61,8 +63,34 @@ export const StageLiveTester: React.FC<StageLiveTesterProps> = ({
     }
   }, [defaultText]);
 
+  if (glyphs.length === 0) {
+    return (
+      <div className="bg-white border border-zinc-200 rounded-xl p-12 text-center space-y-4">
+        <div className="space-y-1.5">
+          <p className="text-base font-semibold text-zinc-900">אין פונט לבדיקה עדיין</p>
+          <p className="text-sm text-zinc-500">
+            העלה תמונה או טען דוגמה בשלב הראשון כדי לכתוב ולבדוק את הפונט החדש שלך.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={onGoToUpload}
+          className="px-4 py-2 text-sm font-medium bg-[#09090B] hover:bg-zinc-800 text-white rounded-lg transition-colors"
+        >
+          חזור לשלב 1: תמונה וניקוי
+        </button>
+      </div>
+    );
+  }
+
+  const applySamplePreset = (text: string, dir: 'rtl' | 'ltr') => {
+    userEditedRef.current = true;
+    setTextDir(dir);
+    setTestText(text);
+  };
+
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       {/* Controls Bar */}
       <div className="bg-white border border-zinc-200 rounded-xl px-5 py-3.5 flex flex-wrap items-center justify-between gap-4">
         <div className="flex flex-wrap items-center gap-5">
@@ -80,7 +108,7 @@ export const StageLiveTester: React.FC<StageLiveTesterProps> = ({
           </label>
 
           <label className="flex items-center gap-2.5 text-xs text-zinc-700">
-            <span>מרווח אותיות:</span>
+            <span>ריווח:</span>
             <input
               type="range"
               min={-10}
@@ -136,15 +164,15 @@ export const StageLiveTester: React.FC<StageLiveTesterProps> = ({
             className="px-3.5 py-2 text-xs font-medium border border-zinc-300 bg-white hover:bg-zinc-50 rounded-lg text-zinc-800 flex items-center gap-1.5 disabled:opacity-50 whitespace-nowrap"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${isCompiling ? 'animate-spin' : ''}`} />
-            <span>{isCompiling ? 'מקמפל פונט...' : 'רענן קומפילציה'}</span>
+            <span>{isCompiling ? 'מעדכן...' : 'רענן פונט'}</span>
           </button>
           <button
             type="button"
             onClick={onGoToExport}
-            className="px-3.5 py-2 text-xs font-medium bg-[#2563EB] hover:bg-[#1D4ED8] text-white rounded-lg flex items-center gap-1.5 whitespace-nowrap"
+            className="px-4 py-2 text-xs font-semibold bg-[#2563EB] hover:bg-[#1D4ED8] text-white rounded-lg flex items-center gap-1.5 whitespace-nowrap"
           >
-            <Download className="w-3.5 h-3.5" />
-            <span>הורד בכל הפורמטים</span>
+            <span>המשך להורדה וייצוא</span>
+            <ChevronLeft className="w-3.5 h-3.5" />
           </button>
         </div>
       </div>
@@ -157,11 +185,50 @@ export const StageLiveTester: React.FC<StageLiveTesterProps> = ({
 
       {/* Live Font Specimen Canvas */}
       <div className="bg-white border border-zinc-200 rounded-xl p-6 space-y-4">
-        <div className="flex items-center justify-between text-xs text-zinc-500 border-b border-zinc-100 pb-3">
-          <span>הקלד כאן כדי לבדוק את הפונט החדש בזמן אמת (נטען ישירות מקובץ ה-WOFF2/TTF המקומפל)</span>
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-100 pb-3">
+          <div className="flex items-center gap-2 flex-wrap">
+            <span className="text-xs text-zinc-500">טקסטים מהירים לבדיקה:</span>
+            <button
+              type="button"
+              onClick={() => applySamplePreset(activeChars || 'אבגדהוזחטיכלמנסעפצקרשת', direction)}
+              className="px-2.5 py-1 text-xs bg-zinc-100 hover:bg-zinc-200/80 text-zinc-700 rounded-md transition-colors"
+            >
+              כל האותיות
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                applySamplePreset(
+                  'דג סקרן שט בים מאוכזב ולפתע מצא חברה\nשלום עולם, מה נשמע היום?',
+                  'rtl'
+                )
+              }
+              className="px-2.5 py-1 text-xs bg-zinc-100 hover:bg-zinc-200/80 text-zinc-700 rounded-md transition-colors"
+            >
+              משפט בעברית
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                applySamplePreset('אבגדהו 0123456789 "בדיקה" ו-100% הצלחה!', 'rtl')
+              }
+              className="px-2.5 py-1 text-xs bg-zinc-100 hover:bg-zinc-200/80 text-zinc-700 rounded-md transition-colors"
+            >
+              פיסוק ומספרים
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                applySamplePreset('The quick brown fox jumps over the lazy dog 12345', 'ltr')
+              }
+              className="px-2.5 py-1 text-xs bg-zinc-100 hover:bg-zinc-200/80 text-zinc-700 rounded-md transition-colors"
+            >
+              English
+            </button>
+          </div>
           {compiled && (
-            <span className="font-mono tabular-nums">
-              {compiled.familyName} · {compiled.glyphCount} glyphs
+            <span className="text-xs text-zinc-500 font-mono tabular-nums">
+              {compiled.familyName} · {compiled.glyphCount} תווים
             </span>
           )}
         </div>
@@ -174,6 +241,7 @@ export const StageLiveTester: React.FC<StageLiveTesterProps> = ({
             setTestText(e.target.value);
           }}
           rows={4}
+          placeholder="הקלד כאן כדי לבדוק את הפונט שלך..."
           style={{
             fontFamily: liveFontFamily ? `'${liveFontFamily}', sans-serif` : 'inherit',
             fontSize: `${fontSize}px`,
@@ -187,10 +255,8 @@ export const StageLiveTester: React.FC<StageLiveTesterProps> = ({
       {/* Active Character Map */}
       <div className="bg-white border border-zinc-200 rounded-xl p-5 space-y-3">
         <div className="flex items-center justify-between">
-          <h3 className="text-sm font-semibold text-zinc-900">מפת תווים זמינים בפונט</h3>
-          <span className="text-xs text-zinc-500 font-mono tabular-nums">
-            לחץ על תו להוספה לשדה הבדיקה
-          </span>
+          <h3 className="text-sm font-semibold text-zinc-900">מפת תווים בפונט</h3>
+          <span className="text-xs text-zinc-500">לחץ על תו כדי להוסיף אותו לשדה למעלה</span>
         </div>
         <div className="flex flex-wrap gap-2">
           {glyphs
@@ -207,7 +273,7 @@ export const StageLiveTester: React.FC<StageLiveTesterProps> = ({
                   fontFamily: liveFontFamily ? `'${liveFontFamily}', sans-serif` : 'inherit',
                 }}
                 className="w-12 h-12 rounded-lg border border-zinc-200 hover:border-[#2563EB] hover:bg-blue-50/40 text-2xl text-zinc-900 flex items-center justify-center transition-colors"
-                title={`${g.char} (${g.name})`}
+                title={g.char}
               >
                 {g.char}
               </button>

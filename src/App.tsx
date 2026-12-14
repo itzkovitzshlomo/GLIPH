@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
-import { FolderOpen, LogIn, Save } from 'lucide-react';
+import { Check, FolderOpen, LogIn, Save, X } from 'lucide-react';
 import { auth, googleProvider } from './firebase';
 import {
   deleteProjectFromCloud,
@@ -34,7 +34,9 @@ import {
   vectorizeGlyphFromBinary,
 } from './lib/vectorSmoother';
 import {
+  computeGlyphProfile,
   generateAutomaticKerningPairs,
+  measureOpticalPairGap,
   optimizeOpticalSidebearings,
 } from './lib/autoKerning';
 import { generateBlurrySampleSpecimen } from './lib/sampleGenerator';
@@ -107,6 +109,8 @@ export default function App() {
   const assignedCharsRef = useRef<string[]>([]);
   const verticalOffsetsRef = useRef<Record<number, number>>({});
   const scalePercentsRef = useRef<Record<number, number>>({});
+  const leftBearingsRef = useRef<Record<number, number>>({});
+  const rightBearingsRef = useRef<Record<number, number>>({});
   const skipNextPipelineRef = useRef(false);
   const previewCounterRef = useRef(0);
   const originalUpscaledImgRef = useRef<HTMLImageElement | null>(null);
@@ -141,7 +145,7 @@ export default function App() {
             String.fromCharCode(65 + (idx % 26));
           const savedOffset = verticalOffsetsRef.current[idx] ?? 0;
           const savedScale = scalePercentsRef.current[idx] ?? 100;
-          return vectorizeGlyphFromBinary(
+          const baseGlyph = vectorizeGlyphFromBinary(
             proc.binary,
             proc.width,
             proc.height,
@@ -155,6 +159,25 @@ export default function App() {
             savedOffset,
             savedScale
           );
+          const savedLsb = leftBearingsRef.current[idx];
+          const savedRsb = rightBearingsRef.current[idx];
+          if (savedLsb !== undefined || savedRsb !== undefined) {
+            const nextLsb = savedLsb ?? baseGlyph.leftSideBearing;
+            const nextRsb = savedRsb ?? baseGlyph.rightSideBearing;
+            const updated: ExtractedGlyph = {
+              ...baseGlyph,
+              leftSideBearing: nextLsb,
+              rightSideBearing: nextRsb,
+            };
+            const rebuilt = rebuildFontPathD(updated, smoothCfg);
+            return {
+              ...updated,
+              fontPathD: rebuilt.fontPathD,
+              advanceWidth: rebuilt.advanceWidth,
+              rightSideBearing: rebuilt.resolvedRightSideBearing,
+            };
+          }
+          return baseGlyph;
         });
 
         setProcessed(proc);
@@ -209,6 +232,12 @@ export default function App() {
       setSavedProjects([]);
     }
   }, [authReady, user, refreshSavedProjects]);
+
+  useEffect(() => {
+    if (!projectNotice) return;
+    const timer = setTimeout(() => setProjectNotice(null), 4500);
+    return () => clearTimeout(timer);
+  }, [projectNotice]);
 
   const handleSignInGoogle = async () => {
     setProjectError(null);
@@ -283,12 +312,20 @@ export default function App() {
       assignedCharsRef.current = loaded.glyphs.map((g) => g.char);
       const nextOffsets: Record<number, number> = {};
       const nextScales: Record<number, number> = {};
+      const nextLsb: Record<number, number> = {};
+      const nextRsb: Record<number, number> = {};
       loaded.glyphs.forEach((g, idx) => {
         nextOffsets[idx] = g.verticalOffset ?? 0;
         nextScales[idx] = g.scalePercent ?? 100;
+        nextLsb[idx] = g.leftSideBearing;
+        if (typeof g.rightSideBearing === 'number') {
+          nextRsb[idx] = g.rightSideBearing;
+        }
       });
       verticalOffsetsRef.current = nextOffsets;
       scalePercentsRef.current = nextScales;
+      leftBearingsRef.current = nextLsb;
+      rightBearingsRef.current = nextRsb;
 
       setDirection(loaded.direction);
       setSingleGlyphMode(loaded.singleGlyphMode);
@@ -382,6 +419,8 @@ export default function App() {
         assignedCharsRef.current = [];
         verticalOffsetsRef.current = {};
         scalePercentsRef.current = {};
+        leftBearingsRef.current = {};
+        rightBearingsRef.current = {};
         setCurrentProjectId(null);
         setCurrentProjectName(file.name.replace(/\.[^.]+$/, '') || 'פרויקט פונט חדש');
         setProjectNotice(null);
@@ -400,6 +439,8 @@ export default function App() {
     assignedCharsRef.current = sample.chars;
     verticalOffsetsRef.current = {};
     scalePercentsRef.current = {};
+    leftBearingsRef.current = {};
+    rightBearingsRef.current = {};
     setCurrentProjectId(null);
     setCurrentProjectName(mode === 'hebrew' ? 'HadarCraft Sans' : 'FormaCraft Serif');
     setProjectNotice(null);
@@ -514,6 +555,7 @@ export default function App() {
   };
 
   const handleUpdateGlyph = (id: string, patch: Partial<ExtractedGlyph>) => {
+    let editedGlyph: ExtractedGlyph | null = null;
     setGlyphs((prev) =>
       prev.map((g, idx) => {
         if (g.id !== id) return g;
@@ -527,6 +569,12 @@ export default function App() {
         if (patch.scalePercent !== undefined) {
           scalePercentsRef.current[idx] = patch.scalePercent;
         }
+        if (patch.leftSideBearing !== undefined) {
+          leftBearingsRef.current[idx] = patch.leftSideBearing;
+        }
+        if (patch.rightSideBearing !== undefined) {
+          rightBearingsRef.current[idx] = patch.rightSideBearing;
+        }
 
         if (
           patch.advanceWidth !== undefined &&
@@ -535,10 +583,12 @@ export default function App() {
         ) {
           const b = measureSvgPathBounds(g.fontPathD);
           if (b.valid) {
-            nextGlyph.rightSideBearing = Math.max(
-              -120,
+            const nextRsb = Math.max(
+              -320,
               Math.min(500, Math.round(patch.advanceWidth - b.maxX))
             );
+            nextGlyph.rightSideBearing = nextRsb;
+            rightBearingsRef.current[idx] = nextRsb;
           }
         }
 
@@ -551,6 +601,9 @@ export default function App() {
           const rebuilt = rebuildFontPathD(nextGlyph, nextGlyph.customSmooth ?? smooth);
           nextGlyph.fontPathD = rebuilt.fontPathD;
           nextGlyph.rightSideBearing = rebuilt.resolvedRightSideBearing;
+          if (patch.rightSideBearing !== undefined) {
+            rightBearingsRef.current[idx] = rebuilt.resolvedRightSideBearing;
+          }
           if (
             (patch.leftSideBearing !== undefined ||
               patch.rightSideBearing !== undefined ||
@@ -560,9 +613,44 @@ export default function App() {
             nextGlyph.advanceWidth = rebuilt.advanceWidth;
           }
         }
+        editedGlyph = nextGlyph;
         return nextGlyph;
       })
     );
+
+    if (
+      editedGlyph &&
+      (patch.leftSideBearing !== undefined ||
+        patch.rightSideBearing !== undefined ||
+        patch.advanceWidth !== undefined ||
+        patch.scalePercent !== undefined ||
+        patch.verticalOffset !== undefined)
+    ) {
+      const updatedChar = (editedGlyph as ExtractedGlyph).char;
+      const updatedProfile = computeGlyphProfile(editedGlyph as ExtractedGlyph);
+      const profileByChar = new Map<string, ReturnType<typeof computeGlyphProfile>>();
+      for (const g of glyphs) {
+        if (g.enabled && g.char && !profileByChar.has(g.char)) {
+          profileByChar.set(g.char, g.id === id ? updatedProfile : computeGlyphProfile(g));
+        }
+      }
+      profileByChar.set(updatedChar, updatedProfile);
+      setKerningPairs((prevPairs) =>
+        prevPairs.map((p) => {
+          if (p.leftChar !== updatedChar && p.rightChar !== updatedChar) return p;
+          const lp = profileByChar.get(p.leftChar);
+          const rp = profileByChar.get(p.rightChar);
+          if (!lp || !rp) return p;
+          const nextRawGap = Math.round(measureOpticalPairGap(lp, rp, direction));
+          return {
+            ...p,
+            rawGap: nextRawGap,
+            kernedGap: nextRawGap + p.value,
+          };
+        })
+      );
+    }
+
     setCompiled(null);
   };
 
@@ -628,6 +716,8 @@ export default function App() {
     };
     verticalOffsetsRef.current = shiftIndexMap(verticalOffsetsRef.current);
     scalePercentsRef.current = shiftIndexMap(scalePercentsRef.current);
+    leftBearingsRef.current = shiftIndexMap(leftBearingsRef.current);
+    rightBearingsRef.current = shiftIndexMap(rightBearingsRef.current);
 
     const remaining = glyphs
       .filter((_, i) => i !== idx)
@@ -704,13 +794,22 @@ export default function App() {
           g.verticalOffset,
           g.scalePercent
         );
-        return {
+        const preservedLsb = g.leftSideBearing;
+        const preservedRsb = g.rightSideBearing ?? retraced.rightSideBearing;
+        const withBearings: ExtractedGlyph = {
           ...retraced,
           id: g.id,
           enabled: g.enabled,
-          advanceWidth: retraced.advanceWidth,
-          leftSideBearing: customSmooth.sideBearing,
+          leftSideBearing: preservedLsb,
+          rightSideBearing: preservedRsb,
           customSmooth,
+        };
+        const rebuilt = rebuildFontPathD(withBearings, customSmooth);
+        return {
+          ...withBearings,
+          fontPathD: rebuilt.fontPathD,
+          advanceWidth: rebuilt.advanceWidth,
+          rightSideBearing: rebuilt.resolvedRightSideBearing,
         };
       })
     );
@@ -731,10 +830,25 @@ export default function App() {
     const fallbackPool = direction === 'rtl' ? DEFAULT_HEBREW_FALLBACK : DEFAULT_LATIN_FALLBACK;
     const secondChar = fallbackPool[(idx + 1) % fallbackPool.length] || '?';
 
-    // Shift assigned chars & vertical offsets to stay aligned with inserted glyph
+    // Shift assigned chars & bearing refs to stay aligned with inserted glyph
     const nextChars = [...assignedCharsRef.current];
     nextChars.splice(idx, 1, target.char, secondChar);
     assignedCharsRef.current = nextChars;
+
+    const shiftForSplit = (rec: Record<number, number>, keepFirst?: number): Record<number, number> => {
+      const next: Record<number, number> = {};
+      for (const [keyStr, val] of Object.entries(rec)) {
+        const k = Number(keyStr);
+        if (k < idx) next[k] = val;
+        else if (k > idx) next[k + 1] = val;
+      }
+      if (keepFirst !== undefined) next[idx] = keepFirst;
+      return next;
+    };
+    verticalOffsetsRef.current = shiftForSplit(verticalOffsetsRef.current, target.verticalOffset);
+    scalePercentsRef.current = shiftForSplit(scalePercentsRef.current, target.scalePercent);
+    leftBearingsRef.current = shiftForSplit(leftBearingsRef.current, target.leftSideBearing);
+    rightBearingsRef.current = shiftForSplit(rightBearingsRef.current, target.rightSideBearing);
 
     const firstGlyph = vectorizeGlyphFromBinary(
       processed.binary,
@@ -816,6 +930,21 @@ export default function App() {
     nextChars.splice(idx, 2, current.char);
     assignedCharsRef.current = nextChars;
 
+    const shiftForMerge = (rec: Record<number, number>, keepMerged?: number): Record<number, number> => {
+      const next: Record<number, number> = {};
+      for (const [keyStr, val] of Object.entries(rec)) {
+        const k = Number(keyStr);
+        if (k < idx) next[k] = val;
+        else if (k > idx + 1) next[k - 1] = val;
+      }
+      if (keepMerged !== undefined) next[idx] = keepMerged;
+      return next;
+    };
+    verticalOffsetsRef.current = shiftForMerge(verticalOffsetsRef.current, current.verticalOffset);
+    scalePercentsRef.current = shiftForMerge(scalePercentsRef.current, current.scalePercent);
+    leftBearingsRef.current = shiftForMerge(leftBearingsRef.current, current.leftSideBearing);
+    rightBearingsRef.current = shiftForMerge(rightBearingsRef.current, current.rightSideBearing);
+
     const updatedList = [...glyphs];
     updatedList.splice(idx, 2, mergedGlyph);
     const reindexed = updatedList.map((item, i) => ({
@@ -878,9 +1007,11 @@ export default function App() {
 
   const handleAutoSidebearings = () => {
     setGlyphs((prev) => {
-      const next = prev.map((g) => {
+      const next = prev.map((g, idx) => {
         if (!g.enabled) return g;
         const opt = optimizeOpticalSidebearings(g, smooth.sideBearing);
+        leftBearingsRef.current[idx] = opt.leftSideBearing;
+        rightBearingsRef.current[idx] = opt.rightSideBearing;
         const updated: ExtractedGlyph = {
           ...g,
           leftSideBearing: opt.leftSideBearing,
@@ -907,9 +1038,11 @@ export default function App() {
 
   const handleAutoOptimizeSingleGlyphSpacing = (glyphId: string) => {
     setGlyphs((prev) => {
-      const next = prev.map((g) => {
+      const next = prev.map((g, idx) => {
         if (g.id !== glyphId) return g;
         const opt = optimizeOpticalSidebearings(g, (g.customSmooth ?? smooth).sideBearing);
+        leftBearingsRef.current[idx] = opt.leftSideBearing;
+        rightBearingsRef.current[idx] = opt.rightSideBearing;
         const updated: ExtractedGlyph = {
           ...g,
           leftSideBearing: opt.leftSideBearing,
@@ -969,13 +1102,15 @@ export default function App() {
   );
   const editingGlyph = editingGlyphIndex >= 0 ? glyphs[editingGlyphIndex] : null;
 
-  const navTabs: Array<{ id: StudioTab; label: string }> = [
-    { id: 'upload', label: 'העלאה וניקוי' },
-    { id: 'glyphs', label: 'עורך גליפים' },
-    { id: 'kerning', label: 'קרנינג והשוואה' },
-    { id: 'preview', label: 'בדיקת פונט' },
-    { id: 'export', label: 'ייצוא פורמטים' },
+  const navTabs: Array<{ id: StudioTab; step: number; label: string }> = [
+    { id: 'upload', step: 1, label: 'תמונה וניקוי' },
+    { id: 'glyphs', step: 2, label: 'אותיות וצורה' },
+    { id: 'kerning', step: 3, label: 'ריווח וקרנינג' },
+    { id: 'preview', step: 4, label: 'בדיקה חיה' },
+    { id: 'export', step: 5, label: 'הורדה וייצוא' },
   ];
+
+  const hasGlyphs = glyphs.length > 0;
 
   return (
     <div className="min-h-screen flex flex-col bg-[#FAFAFA] text-[#09090B]">
@@ -992,21 +1127,26 @@ export default function App() {
           GlyphCraft
         </a>
 
-        <nav className="hidden md:flex items-center gap-7 text-sm font-medium">
+        <nav className="hidden md:flex items-center gap-6 text-sm font-medium">
           {navTabs.map((tab) => {
             const isActive = activeTab === tab.id;
+            const isDone =
+              (tab.id === 'upload' && hasGlyphs && activeTab !== 'upload') ||
+              (tab.id === 'export' && Boolean(compiled) && activeTab !== 'export');
             return (
               <button
                 key={tab.id}
                 type="button"
                 onClick={() => setActiveTab(tab.id)}
-                className={`py-5 border-b-2 transition-colors whitespace-nowrap shrink-0 ${
+                className={`py-5 border-b-2 transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5 ${
                   isActive
-                    ? 'border-[#2563EB] text-zinc-950'
+                    ? 'border-[#2563EB] text-zinc-950 font-semibold'
                     : 'border-transparent text-zinc-500 hover:text-zinc-900'
                 }`}
               >
-                {tab.label}
+                <span className="tabular-nums text-xs text-zinc-400">{tab.step}.</span>
+                <span>{tab.label}</span>
+                {isDone && <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0" />}
               </button>
             );
           })}
@@ -1015,7 +1155,7 @@ export default function App() {
         <div className="shrink-0">
           <button
             type="button"
-            disabled={glyphs.length === 0 || isCompiling}
+            disabled={!hasGlyphs || isCompiling}
             onClick={() => {
               setActiveTab('export');
               if (!compiled) {
@@ -1024,13 +1164,13 @@ export default function App() {
             }}
             className="px-4 py-2 text-xs font-semibold bg-[#09090B] hover:bg-zinc-800 text-white rounded-lg transition-colors disabled:opacity-40 whitespace-nowrap shrink-0"
           >
-            {isCompiling ? 'מקמפל...' : 'ייצוא כל הפורמטים'}
+            {isCompiling ? 'מקמפל פונט...' : 'ייצוא והורדת פונט'}
           </button>
         </div>
       </header>
 
       {/* Mobile Tab Switcher */}
-      <div className="md:hidden bg-white border-b border-zinc-200 px-4 py-2 flex items-center gap-2 overflow-x-auto">
+      <div className="md:hidden bg-white border-b border-zinc-200 px-4 py-2 flex items-center gap-1.5 overflow-x-auto">
         {navTabs.map((tab) => (
           <button
             key={tab.id}
@@ -1040,48 +1180,70 @@ export default function App() {
               activeTab === tab.id ? 'bg-zinc-900 text-white' : 'text-zinc-600 bg-zinc-100'
             }`}
           >
-            {tab.label}
+            {tab.step}. {tab.label}
           </button>
         ))}
       </div>
 
       {/* Main Workspace */}
-      <main className="flex-1 w-full max-w-[1440px] mx-auto px-4 sm:px-6 py-6 space-y-5">
-        {/* Cloud Projects Action Bar (inside main so top header strictly preserves 3 zones) */}
+      <main className="flex-1 w-full max-w-[1440px] mx-auto px-4 sm:px-6 py-5 space-y-4">
+        {/* Compact Active Project Bar */}
         <section className="bg-white border border-zinc-200 rounded-xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <span className="text-xs text-zinc-500 whitespace-nowrap">פרויקט פעיל:</span>
-            <input
-              type="text"
-              value={currentProjectName}
-              onChange={(e) => setCurrentProjectName(e.target.value)}
-              maxLength={120}
-              aria-label="שם הפרויקט"
-              className="text-sm font-semibold text-zinc-900 bg-zinc-50 border border-zinc-200 rounded-lg px-2.5 py-1 w-48 sm:w-64 focus:outline-none focus:border-[#2563EB]"
-            />
-            {currentProjectId && (
-              <span className="text-[11px] font-medium text-[#2563EB] whitespace-nowrap">
-                שמור בענן
-              </span>
-            )}
+          <div className="flex items-center gap-3 min-w-0 flex-wrap">
+            <label className="flex items-center gap-2 min-w-0">
+              <span className="text-xs text-zinc-500 whitespace-nowrap">פרויקט:</span>
+              <input
+                type="text"
+                value={currentProjectName}
+                onChange={(e) => setCurrentProjectName(e.target.value)}
+                maxLength={120}
+                aria-label="שם הפרויקט"
+                className="text-sm font-semibold text-zinc-900 bg-zinc-50 border border-zinc-200 rounded-lg px-2.5 py-1 w-44 sm:w-56 focus:outline-none focus:border-[#2563EB]"
+              />
+            </label>
+            <div className="hidden sm:flex items-center gap-2 text-xs text-zinc-500 tabular-nums">
+              <span>{currentProjectId ? 'שמור בענן' : 'טיוטה מקומית'}</span>
+              {hasGlyphs && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span>{glyphs.filter((g) => g.enabled).length} תווים פעילים</span>
+                </>
+              )}
+            </div>
           </div>
 
           <div className="flex items-center gap-2 flex-wrap">
             {projectNotice && !isProjectsModalOpen && (
-              <span className="text-xs text-emerald-700 font-medium px-2">
-                {projectNotice}
-              </span>
+              <div className="flex items-center gap-1.5 text-xs text-emerald-700 font-medium px-2">
+                <span>{projectNotice}</span>
+                <button
+                  type="button"
+                  onClick={() => setProjectNotice(null)}
+                  className="text-emerald-700/70 hover:text-emerald-900"
+                  aria-label="סגור הודעה"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
             )}
             {projectError && !isProjectsModalOpen && (
-              <span className="text-xs text-red-700 font-medium px-2">
-                {projectError}
-              </span>
+              <div className="flex items-center gap-1.5 text-xs text-red-700 font-medium px-2">
+                <span>{projectError}</span>
+                <button
+                  type="button"
+                  onClick={() => setProjectError(null)}
+                  className="text-red-700/70 hover:text-red-900"
+                  aria-label="סגור שגיאה"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
             )}
 
             {user ? (
               <button
                 type="button"
-                disabled={isSavingProject || glyphs.length === 0}
+                disabled={isSavingProject || !hasGlyphs}
                 onClick={() => void handleSaveCloudProject()}
                 className="px-3.5 py-1.5 text-xs font-semibold bg-[#2563EB] hover:bg-[#1D4ED8] text-white rounded-lg transition-colors flex items-center gap-1.5 disabled:opacity-40 whitespace-nowrap"
               >
@@ -1091,7 +1253,7 @@ export default function App() {
                     ? 'שומר...'
                     : currentProjectId
                       ? 'שמור שינויים'
-                      : 'שמור פרויקט'}
+                      : 'שמור בענן'}
                 </span>
               </button>
             ) : (
@@ -1099,10 +1261,10 @@ export default function App() {
                 type="button"
                 disabled={!authReady}
                 onClick={() => void handleSignInGoogle()}
-                className="px-3.5 py-1.5 text-xs font-semibold bg-[#09090B] hover:bg-zinc-800 text-white rounded-lg transition-colors flex items-center gap-1.5 disabled:opacity-40 whitespace-nowrap"
+                className="px-3.5 py-1.5 text-xs font-medium border border-zinc-300 bg-white hover:bg-zinc-50 text-zinc-800 rounded-lg transition-colors flex items-center gap-1.5 disabled:opacity-40 whitespace-nowrap"
               >
-                <LogIn className="w-3.5 h-3.5" />
-                <span>התחבר לשמירת פרויקטים</span>
+                <LogIn className="w-3.5 h-3.5 text-zinc-600" />
+                <span>התחבר לשמירה</span>
               </button>
             )}
 
@@ -1116,7 +1278,7 @@ export default function App() {
               className="px-3.5 py-1.5 text-xs font-medium border border-zinc-300 bg-white hover:bg-zinc-50 text-zinc-800 rounded-lg transition-colors flex items-center gap-1.5 whitespace-nowrap"
             >
               <FolderOpen className="w-3.5 h-3.5 text-zinc-600" />
-              <span>
+              <span className="tabular-nums">
                 פרויקטים שמורים{user ? ` (${savedProjects.length})` : ''}
               </span>
             </button>
@@ -1124,8 +1286,16 @@ export default function App() {
         </section>
 
         {processError && (
-          <div className="bg-red-50 border border-red-200 rounded-xl px-4 py-3 text-sm text-red-800">
-            {processError}
+          <div className="bg-red-50 border border-red-200 rounded-xl px-4 py-3 text-sm text-red-800 flex items-center justify-between gap-3">
+            <span>{processError}</span>
+            <button
+              type="button"
+              onClick={() => setProcessError(null)}
+              className="text-red-700 hover:text-red-900"
+              aria-label="סגור שגיאה"
+            >
+              <X className="w-4 h-4" />
+            </button>
           </div>
         )}
 
@@ -1173,6 +1343,8 @@ export default function App() {
             onChangeSmooth={setSmooth}
             onBulkAssignSequence={handleBulkAssignSequence}
             onRunAiRecognize={handleRunAiRecognize}
+            onGoToUpload={() => setActiveTab('upload')}
+            onGoToKerning={() => setActiveTab('kerning')}
             onGoToPreview={() => setActiveTab('preview')}
             onOpenContourEditor={(id) => setEditingGlyphId(id)}
             onSplitGlyph={handleSplitGlyph}
@@ -1217,6 +1389,8 @@ export default function App() {
             }}
             onRecompile={compileCurrentFont}
             onSelectGlyph={(id) => setEditingGlyphId(id)}
+            onGoToUpload={() => setActiveTab('upload')}
+            onGoToPreview={() => setActiveTab('preview')}
           />
         )}
 
@@ -1229,6 +1403,7 @@ export default function App() {
             compileError={compileError}
             direction={direction}
             onRecompile={compileCurrentFont}
+            onGoToUpload={() => setActiveTab('upload')}
             onGoToExport={() => setActiveTab('export')}
           />
         )}
@@ -1245,6 +1420,7 @@ export default function App() {
               setCompiled(null);
             }}
             onCompile={compileCurrentFont}
+            onGoToUpload={() => setActiveTab('upload')}
           />
         )}
       </main>
