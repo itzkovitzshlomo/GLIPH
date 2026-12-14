@@ -21,15 +21,17 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: '22'
-          cache: 'npm'
 
       - name: Install dependencies
-        run: npm install
+        run: npm install --legacy-peer-deps
 
-      - name: Typecheck & build frontend + Electron Windows EXE
-        run: |
-          npm run lint
-          npm run electron:build:win
+      - name: Typecheck
+        run: npm run lint
+
+      - name: Build frontend & Electron Windows EXE
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: npm run electron:build:win
 
       - name: Upload Windows EXE artifacts
         uses: actions/upload-artifact@v4

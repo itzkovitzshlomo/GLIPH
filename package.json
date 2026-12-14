@@ -3,6 +3,7 @@
   "private": true,
   "version": "1.0.0",
   "description": "GlyphCraft Font Studio - Hebrew & Latin Font Design Desktop & Web Studio",
+  "author": "GlyphCraft Font Studio",
   "main": "dist-electron/main.cjs",
   "type": "module",
   "scripts": {
