@@ -4,15 +4,22 @@ import svgpath from 'svgpath';
 import type {
   BoundingBox,
   CompiledFontAsset,
+  FontBuildMode,
   FontFormat,
   FontMetadata,
   FontQaReport,
+  RasterGlyphFrame,
 } from '../src/types/font.ts';
 import {
   buildCompanionPunctuationGlyphs,
   buildNiqqudAndBaseAnchors,
   computeFontEnvelopeMetrics,
 } from './companionGlyphs.ts';
+import {
+  buildCblcCbdtTablesBytes,
+  buildSvgTableBytes,
+  type BitmapGlyphEntry,
+} from './bitmapFontTables.ts';
 import {
   buildCleanNameTableBytes,
   buildGdefTableBytes,
@@ -30,7 +37,10 @@ export interface GlyphInput {
   char: string;
   unicode: number;
   name: string;
+  glyphMode?: FontBuildMode;
   fontPathD: string;
+  rasterDataUrl?: string;
+  rasterFrame?: RasterGlyphFrame;
   advanceWidth: number;
   leftSideBearing?: number;
   strokeWeightPx?: number;
@@ -180,6 +190,12 @@ function buildSvgFontXml(
   const glyphElements = glyphs
     .filter((g) => g.unicode !== 32 && g.unicode !== 0)
     .map((g) => {
+      const hasVector = Boolean(g.fontPathD && g.fontPathD.trim());
+      if (!hasVector) {
+        return `      <glyph unicode="${encodeUnicodeXmlAttr(g.unicode)}" glyph-name="${escapeXmlAttr(
+          g.name
+        )}" horiz-adv-x="${Math.max(0, Math.round(g.advanceWidth))}" />`;
+      }
       const cleanD = svgpath(g.fontPathD).abs().unshort().unarc().round(2).toString();
       return `      <glyph unicode="${encodeUnicodeXmlAttr(g.unicode)}" glyph-name="${escapeXmlAttr(
         g.name
@@ -497,14 +513,16 @@ export async function compileAllFontFormats(
   const seenUnicodes = new Set<number>();
   const userGlyphs: GlyphInput[] = [];
   for (const g of rawGlyphs) {
-    if (!g.fontPathD || !g.fontPathD.trim()) continue;
+    const hasVector = Boolean(g.fontPathD && g.fontPathD.trim());
+    const hasRaster = Boolean(g.rasterDataUrl && g.rasterFrame);
+    if (!hasVector && !hasRaster) continue;
     if (seenUnicodes.has(g.unicode)) continue;
     seenUnicodes.add(g.unicode);
     userGlyphs.push(g);
   }
 
   if (userGlyphs.length === 0) {
-    throw new Error('לא נמצאו גליפים וקטוריים תקינים לקומפילציה');
+    throw new Error('לא נמצאו גליפים תקינים (וקטור או תמונה) לקומפילציה');
   }
 
   const initialEnv = computeFontEnvelopeMetrics(userGlyphs);
@@ -649,15 +667,30 @@ export async function compileAllFontFormats(
   const otMarkGids = new Set<number>();
   const otHebrewAllGids: number[] = [];
 
+  const otBitmapEntries: BitmapGlyphEntry[] = [];
+  const rasterGlyphByUnicode = new Map<number, GlyphInput>();
+
   for (const g of allGlyphs) {
     if (g.unicode === 32 || g.unicode === 0) continue;
     const isMark = g.unicode >= 0x05b0 && g.unicode <= 0x05c7;
     const isRtlControl = g.unicode === 0x200e || g.unicode === 0x200f;
     const otPath = svgPathToOpentypePath(g.fontPathD);
     const otBbox = otPath.getBoundingBox();
-    const otLsb = Number.isFinite(otBbox.x1) ? Math.round(otBbox.x1) : 0;
+    const otLsb = Number.isFinite(otBbox.x1)
+      ? Math.round(otBbox.x1)
+      : Math.round(g.leftSideBearing ?? 0);
+    const advWidth = isMark || isRtlControl ? 0 : Math.max(40, Math.round(g.advanceWidth));
     const gid = otGlyphs.length;
     otIndexByUnicode.set(g.unicode, gid);
+    if (g.rasterDataUrl && g.rasterFrame) {
+      rasterGlyphByUnicode.set(g.unicode, g);
+      otBitmapEntries.push({
+        glyphId: gid,
+        advanceWidth: advWidth,
+        rasterDataUrl: g.rasterDataUrl,
+        rasterFrame: g.rasterFrame,
+      });
+    }
     if (g.unicode >= 0x0590 && g.unicode <= 0x05ff) {
       otHebrewAllGids.push(gid);
     }
@@ -670,7 +703,7 @@ export async function compileAllFontFormats(
       new opentype.Glyph({
         name: g.name || `uni${g.unicode.toString(16).toUpperCase().padStart(4, '0')}`,
         unicode: g.unicode,
-        advanceWidth: isMark || isRtlControl ? 0 : Math.max(40, Math.round(g.advanceWidth)),
+        advanceWidth: advWidth,
         leftSideBearing: isMark || isRtlControl ? 0 : otLsb,
         path: otPath,
       })
@@ -752,10 +785,12 @@ export async function compileAllFontFormats(
       ? buildGdefTableBytes(otGlyphs.length, otBaseGids, otMarkGids)
       : null;
 
+  const otSvgBytes = otBitmapEntries.length > 0 ? buildSvgTableBytes(otBitmapEntries) : null;
   if (otKernBytes) extraOtTables.push({ tag: 'kern', bytes: otKernBytes });
   if (otGposBytes) extraOtTables.push({ tag: 'GPOS', bytes: otGposBytes });
   extraOtTables.push({ tag: 'GSUB', bytes: otGsubBytes });
   if (otGdefBytes) extraOtTables.push({ tag: 'GDEF', bytes: otGdefBytes });
+  if (otSvgBytes) extraOtTables.push({ tag: 'SVG ', bytes: otSvgBytes });
   extraOtTables.push({ tag: 'meta', bytes: metaTableBytes });
   extraOtTables.push({ tag: 'name', bytes: cleanNameBytes });
 
@@ -868,11 +903,21 @@ export async function compileAllFontFormats(
   const feBaseGids = new Set<number>();
   const feMarkGids = new Set<number>();
   const feHebrewAllGids: number[] = [];
+  const feBitmapEntries: BitmapGlyphEntry[] = [];
 
   ttfObj.glyf.forEach((g, idx) => {
     if (Array.isArray(g.unicode)) {
       for (const u of g.unicode) {
         feIndexByUnicode.set(u, idx);
+        const srcRaster = rasterGlyphByUnicode.get(u);
+        if (srcRaster && srcRaster.rasterDataUrl && srcRaster.rasterFrame) {
+          feBitmapEntries.push({
+            glyphId: idx,
+            advanceWidth: Math.max(40, Math.round(srcRaster.advanceWidth)),
+            rasterDataUrl: srcRaster.rasterDataUrl,
+            rasterFrame: srcRaster.rasterFrame,
+          });
+        }
         if (u >= 0x0590 && u <= 0x05ff) {
           feHebrewAllGids.push(idx);
         }
@@ -955,6 +1000,12 @@ export async function compileAllFontFormats(
   }
 
   const rawTtfBuf = toNodeBuffer(feFont.write({ type: 'ttf', toBuffer: true, kerning: hasKerning }));
+  const feSvgBytes = feBitmapEntries.length > 0 ? buildSvgTableBytes(feBitmapEntries) : null;
+  const feCblcCbdt =
+    feBitmapEntries.length > 0
+      ? buildCblcCbdtTablesBytes(feBitmapEntries, unitsPerEm, typoAscender, typoDescender)
+      : null;
+
   const extraTtfTables: Array<{ tag: string; bytes: number[] }> = [
     { tag: 'GSUB', bytes: feGsubBytes },
     { tag: 'meta', bytes: metaTableBytes },
@@ -962,6 +1013,13 @@ export async function compileAllFontFormats(
   ];
   if (feGposBytes) {
     extraTtfTables.push({ tag: 'GPOS', bytes: feGposBytes });
+  }
+  if (feSvgBytes) {
+    extraTtfTables.push({ tag: 'SVG ', bytes: feSvgBytes });
+  }
+  if (feCblcCbdt) {
+    extraTtfTables.push({ tag: 'CBLC', bytes: feCblcCbdt.cblc });
+    extraTtfTables.push({ tag: 'CBDT', bytes: feCblcCbdt.cbdt });
   }
   const ttfBuf = patchAndInjectSfntTables(rawTtfBuf, {
     extraTables: extraTtfTables,

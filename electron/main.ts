@@ -1,4 +1,4 @@
-import { app, BrowserWindow, Menu, ipcMain, shell } from 'electron';
+import { app, BrowserWindow, Menu, dialog, ipcMain, shell } from 'electron';
 import { autoUpdater } from 'electron-updater';
 import express from 'express';
 import fs from 'fs';
@@ -64,6 +64,42 @@ let mainWindow: BrowserWindow | null = null;
 let httpServer: http.Server | null = null;
 let pendingAssetDownloadUrl: string | null = null;
 let updaterInitialized = false;
+let pendingOpenProjectPath: string | null = null;
+
+function extractProjectPathFromArgv(argv: string[]): string | null {
+  for (const arg of argv.slice(1)) {
+    if (!arg || arg.startsWith('-')) continue;
+    const cleaned = arg.replace(/^"|"$/g, '');
+    if (!/\.glyphcraft$/i.test(cleaned)) continue;
+    try {
+      const resolved = path.resolve(cleaned);
+      if (fs.existsSync(resolved) && fs.statSync(resolved).isFile()) {
+        return resolved;
+      }
+    } catch {
+      // ignore invalid path args
+    }
+  }
+  return null;
+}
+
+function readSafeProjectFile(filePath: string): { filePath: string; content: string } {
+  const resolved = path.resolve(filePath);
+  if (!/\.(glyphcraft|json)$/i.test(resolved)) {
+    throw new Error('ניתן לפתוח רק קובצי פרויקט בסיומת .glyphcraft או .json.');
+  }
+  const stat = fs.statSync(resolved);
+  if (!stat.isFile()) {
+    throw new Error('הנתיב שנבחר אינו קובץ.');
+  }
+  if (stat.size > 100 * 1024 * 1024) {
+    throw new Error('קובץ הפרויקט גדול מדי (מעל 100MB).');
+  }
+  const content = fs.readFileSync(resolved, 'utf8');
+  return { filePath: resolved, content };
+}
+
+pendingOpenProjectPath = extractProjectPathFromArgv(process.argv);
 
 function resolveAppRoot(): string {
   // When bundled as dist-electron/main.cjs, __dirname is <appRoot>/dist-electron
@@ -588,9 +624,98 @@ function registerUpdaterIpc(): void {
   });
 }
 
+function registerProjectFileIpc(): void {
+  ipcMain.handle(
+    'project:save-file',
+    async (
+      _event,
+      args?: { content?: string; suggestedName?: string; existingFilePath?: string | null }
+    ) => {
+      try {
+        const content = typeof args?.content === 'string' ? args.content : '';
+        if (!content) {
+          return { ok: false, error: 'אין תוכן לשמירה.' };
+        }
+        const rawName = String(args?.suggestedName || 'glyphcraft-project.glyphcraft');
+        const safeDefault = rawName.endsWith('.glyphcraft') ? rawName : `${rawName}.glyphcraft`;
+        const defaultPath =
+          args?.existingFilePath && typeof args.existingFilePath === 'string'
+            ? args.existingFilePath
+            : path.join(app.getPath('documents'), safeDefault);
+
+        const res = await dialog.showSaveDialog(mainWindow ?? undefined, {
+          title: 'שמור פרויקט GlyphCraft',
+          defaultPath,
+          filters: [
+            { name: 'פרויקט GlyphCraft (*.glyphcraft)', extensions: ['glyphcraft'] },
+            { name: 'כל הקבצים', extensions: ['*'] },
+          ],
+        });
+
+        if (res.canceled || !res.filePath) {
+          return { ok: false, canceled: true };
+        }
+
+        let targetPath = res.filePath;
+        if (!targetPath.toLowerCase().endsWith('.glyphcraft')) {
+          targetPath = `${targetPath}.glyphcraft`;
+        }
+        fs.writeFileSync(targetPath, content, 'utf8');
+        return { ok: true, filePath: targetPath };
+      } catch (err) {
+        return {
+          ok: false,
+          error: err instanceof Error ? err.message : 'שגיאה בשמירת הקובץ.',
+        };
+      }
+    }
+  );
+
+  ipcMain.handle('project:open-file', async () => {
+    try {
+      const res = await dialog.showOpenDialog(mainWindow ?? undefined, {
+        title: 'פתח פרויקט GlyphCraft',
+        defaultPath: app.getPath('documents'),
+        properties: ['openFile'],
+        filters: [
+          { name: 'פרויקט GlyphCraft (*.glyphcraft)', extensions: ['glyphcraft', 'json'] },
+          { name: 'כל הקבצים', extensions: ['*'] },
+        ],
+      });
+
+      if (res.canceled || !res.filePaths.length) {
+        return { ok: false, canceled: true };
+      }
+
+      const loaded = readSafeProjectFile(res.filePaths[0]);
+      return { ok: true, filePath: loaded.filePath, content: loaded.content };
+    } catch (err) {
+      return {
+        ok: false,
+        error: err instanceof Error ? err.message : 'שגיאה בפתיחת הקובץ.',
+      };
+    }
+  });
+
+  ipcMain.handle('project:consume-pending-open', () => {
+    if (!pendingOpenProjectPath) return null;
+    const target = pendingOpenProjectPath;
+    pendingOpenProjectPath = null;
+    try {
+      const loaded = readSafeProjectFile(target);
+      return { ok: true, filePath: loaded.filePath, content: loaded.content };
+    } catch (err) {
+      return {
+        ok: false,
+        error: err instanceof Error ? err.message : 'שגיאה בפתיחת הקובץ.',
+      };
+    }
+  });
+}
+
 async function startEmbeddedServer(): Promise<number> {
   const expressApp = express();
-  expressApp.use(express.json({ limit: '25mb' }));
+  expressApp.use(express.json({ limit: '50mb' }));
 
   expressApp.get('/api/health', (_req, res) => {
     res.json({ ok: true, desktop: true, version: updaterState.currentVersion });
@@ -710,16 +835,43 @@ const gotSingleInstanceLock = app.requestSingleInstanceLock();
 if (!gotSingleInstanceLock) {
   app.quit();
 } else {
-  app.on('second-instance', () => {
+  app.on('second-instance', (_event, commandLine) => {
+    const fileArg = extractProjectPathFromArgv(commandLine);
     if (mainWindow) {
       if (mainWindow.isMinimized()) mainWindow.restore();
       mainWindow.focus();
+      if (fileArg) {
+        try {
+          const loaded = readSafeProjectFile(fileArg);
+          mainWindow.webContents.send('project:opened-from-os', loaded);
+        } catch {
+          // ignore malformed second-instance file
+        }
+      }
+    } else if (fileArg) {
+      pendingOpenProjectPath = fileArg;
+    }
+  });
+
+  app.on('open-file', (event, filePath) => {
+    event.preventDefault();
+    if (!/\.glyphcraft$/i.test(filePath)) return;
+    if (mainWindow) {
+      try {
+        const loaded = readSafeProjectFile(filePath);
+        mainWindow.webContents.send('project:opened-from-os', loaded);
+      } catch {
+        // ignore invalid file
+      }
+    } else {
+      pendingOpenProjectPath = filePath;
     }
   });
 
   app.whenReady().then(async () => {
     setupAutoUpdaterEvents();
     registerUpdaterIpc();
+    registerProjectFileIpc();
     const port = await startEmbeddedServer();
     await createWindow(port);
 

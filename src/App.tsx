@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
-import { Check, Download, FolderOpen, LogIn, RefreshCw, Save, X } from 'lucide-react';
+import { Check, Download, FolderOpen, LogIn, RefreshCw, Save, Upload, X } from 'lucide-react';
 import { auth, googleProvider } from './firebase';
 import {
   deleteProjectFromCloud,
@@ -34,6 +34,18 @@ import {
   vectorizeGlyphFromBinary,
 } from './lib/vectorSmoother';
 import {
+  computeRasterGlyphPlacement,
+  extractRasterGlyphFromCanvas,
+  updateRasterGlyphMetrics,
+} from './lib/rasterGlyphExtractor';
+import {
+  openProjectFileFromComputerViaDialog,
+  parseGlyphCraftProjectJson,
+  readProjectFromBrowserFile,
+  saveProjectToComputer,
+  type GlyphCraftProjectFileV1,
+} from './lib/localProjectFile';
+import {
   computeGlyphProfile,
   generateAutomaticKerningPairs,
   measureOpticalPairGap,
@@ -55,6 +67,7 @@ import type {
   BoundingBox,
   CompileFontResponse,
   ExtractedGlyph,
+  FontBuildMode,
   FontMetadata,
   GlyphContour,
   ImageCleanupSettings,
@@ -102,6 +115,105 @@ function findBestMatchingPrevGlyph(
   return best;
 }
 
+function isRasterGlyph(glyph: Pick<ExtractedGlyph, 'glyphMode' | 'fontPathD' | 'rasterDataUrl'>): boolean {
+  return glyph.glyphMode === 'raster' || (!glyph.fontPathD && Boolean(glyph.rasterDataUrl));
+}
+
+function canvasFromImageElement(img: HTMLImageElement | null): HTMLCanvasElement | null {
+  if (!img) return null;
+  const w = img.naturalWidth || img.width;
+  const h = img.naturalHeight || img.height;
+  if (!w || !h) return null;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  if (!ctx) return null;
+  ctx.drawImage(img, 0, 0, w, h);
+  return canvas;
+}
+
+function buildRasterGlyphFromBox(params: {
+  sourceCanvas: HTMLCanvasElement;
+  bbox: BoundingBox;
+  rowBaselineY: number;
+  rowCapHeight: number;
+  index: number;
+  char: string;
+  settings: VectorSmoothSettings;
+  removeBg: boolean;
+  bgTolerance: number;
+  verticalOffset?: number;
+  scalePercent?: number;
+  leftSideBearing?: number;
+  rightSideBearing?: number;
+}): ExtractedGlyph {
+  const {
+    sourceCanvas,
+    bbox,
+    rowBaselineY,
+    rowCapHeight,
+    index,
+    char,
+    settings,
+    removeBg,
+    bgTolerance,
+    verticalOffset = 0,
+    scalePercent = 100,
+    leftSideBearing,
+    rightSideBearing,
+  } = params;
+
+  const patch = extractRasterGlyphFromCanvas(sourceCanvas, bbox, {
+    removeBg,
+    bgTolerance,
+  });
+  const lsb = leftSideBearing ?? settings.sideBearing;
+  const rsb = rightSideBearing ?? settings.sideBearing;
+  const placement = computeRasterGlyphPlacement({
+    bbox,
+    rowBaselineY,
+    rowCapHeight,
+    verticalOffset,
+    scalePercent,
+    leftSideBearing: lsb,
+    rightSideBearing: rsb,
+    settings,
+  });
+
+  const cp = char.codePointAt(0) ?? 63;
+  return {
+    id: `glyph-${index}`,
+    char,
+    unicode: cp,
+    name: `uni${cp.toString(16).toUpperCase().padStart(4, '0')}`,
+    glyphMode: 'raster',
+    bbox,
+    rowBaselineY,
+    rowCapHeight,
+    verticalOffset,
+    scalePercent,
+    rawSvgPath: '',
+    contours: [],
+    smoothSvgPath: '',
+    fontPathD: '',
+    rasterDataUrl: patch.rasterDataUrl,
+    rasterWidthPx: patch.rasterWidthPx,
+    rasterHeightPx: patch.rasterHeightPx,
+    rasterMask: patch.rasterMask,
+    rasterFrame: placement.rasterFrame,
+    advanceWidth: placement.advanceWidth,
+    leftSideBearing: lsb,
+    rightSideBearing: rsb,
+    nodeCountRaw: 0,
+    nodeCountSmooth: 0,
+    contourCount: 0,
+    previewDataUrl: patch.rasterDataUrl,
+    rawPreviewDataUrl: patch.rasterDataUrl,
+    enabled: true,
+  };
+}
+
 export default function App() {
   const [activeTab, setActiveTab] = useState<StudioTab>('upload');
   const [sourceDataUrl, setSourceDataUrl] = useState<string | null>(null);
@@ -109,6 +221,9 @@ export default function App() {
   const [sourceEraseHistory, setSourceEraseHistory] = useState<string[]>([]);
   const [cleanup, setCleanup] = useState<ImageCleanupSettings>(DEFAULT_CLEANUP);
   const [smooth, setSmooth] = useState<VectorSmoothSettings>(DEFAULT_SMOOTH);
+  const [fontMode, setFontMode] = useState<FontBuildMode>('vector');
+  const [rasterRemoveBg, setRasterRemoveBg] = useState<boolean>(true);
+  const [rasterBgTolerance, setRasterBgTolerance] = useState<number>(52);
   const [singleGlyphMode, setSingleGlyphMode] = useState(false);
   const [direction, setDirection] = useState<'rtl' | 'ltr'>('rtl');
   const [metadata, setMetadata] = useState<FontMetadata>(DEFAULT_METADATA);
@@ -137,6 +252,8 @@ export default function App() {
   const [savedProjects, setSavedProjects] = useState<SavedProjectSummary[]>([]);
   const [currentProjectId, setCurrentProjectId] = useState<string | null>(null);
   const [currentProjectName, setCurrentProjectName] = useState<string>('פרויקט פונט חדש');
+  const [currentLocalFilePath, setCurrentLocalFilePath] = useState<string | null>(null);
+  const [currentLocalFileName, setCurrentLocalFileName] = useState<string | null>(null);
   const [isProjectsModalOpen, setIsProjectsModalOpen] = useState(false);
   const [isLoadingProjects, setIsLoadingProjects] = useState(false);
   const [isSavingProject, setIsSavingProject] = useState(false);
@@ -157,6 +274,7 @@ export default function App() {
   const glyphsRef = useRef<ExtractedGlyph[]>([]);
   const pendingAutoRecognizeRef = useRef(false);
   const recognizeSeqRef = useRef(0);
+  const localFileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     glyphsRef.current = glyphs;
@@ -338,14 +456,20 @@ export default function App() {
       smoothCfg: VectorSmoothSettings,
       isSingle: boolean,
       dir: 'rtl' | 'ltr',
-      kernGap: number
+      kernGap: number,
+      mode: FontBuildMode,
+      removeBg: boolean,
+      bgTolerance: number
     ) => {
       setIsProcessing(true);
       setProcessError(null);
       try {
         const proc = await preprocessImageForFont(imgUrl, cleanupCfg);
-        const origImg = await loadImageElement(proc.originalUpscaledDataUrl).catch(() => null);
+        const origImg =
+          (await loadImageElement(proc.originalUpscaledDataUrl).catch(() => null)) ??
+          (await loadImageElement(proc.cleanedDataUrl).catch(() => null));
         originalUpscaledImgRef.current = origImg;
+        const origCanvas = mode === 'raster' ? canvasFromImageElement(origImg) : null;
 
         const segments = extractGlyphBoundingBoxes(proc.binary, proc.width, proc.height, {
           singleGlyphMode: isSingle,
@@ -364,7 +488,7 @@ export default function App() {
         const nextLsb: Record<number, number> = {};
         const nextRsb: Record<number, number> = {};
 
-        const vectorized = segments.map((seg, idx) => {
+        const builtGlyphs = segments.map((seg, idx) => {
           const matchedPrev = !shouldAutoRecognize
             ? findBestMatchingPrevGlyph(seg.bbox, prevGlyphs, usedPrevIds)
             : null;
@@ -383,6 +507,38 @@ export default function App() {
           if (savedOffset !== 0) nextOffsets[idx] = savedOffset;
           if (savedScale !== 100) nextScales[idx] = savedScale;
 
+          const savedLsb = matchedPrev ? matchedPrev.leftSideBearing : leftBearingsRef.current[idx];
+          const savedRsb = matchedPrev ? matchedPrev.rightSideBearing : rightBearingsRef.current[idx];
+
+          if (mode === 'raster' && origCanvas) {
+            const rasterGlyph = buildRasterGlyphFromBox({
+              sourceCanvas: origCanvas,
+              bbox: seg.bbox,
+              rowBaselineY: seg.rowBaselineY,
+              rowCapHeight: seg.rowCapHeight,
+              index: idx,
+              char: assigned,
+              settings: activeSmooth,
+              removeBg,
+              bgTolerance,
+              verticalOffset: savedOffset,
+              scalePercent: savedScale,
+              leftSideBearing: savedLsb,
+              rightSideBearing: savedRsb,
+            });
+            nextLsb[idx] = rasterGlyph.leftSideBearing;
+            if (typeof rasterGlyph.rightSideBearing === 'number') {
+              nextRsb[idx] = rasterGlyph.rightSideBearing;
+            }
+            return {
+              ...rasterGlyph,
+              enabled: matchedPrev ? matchedPrev.enabled : true,
+              customSmooth: matchedPrev?.customSmooth,
+              manuallyLabeled: matchedPrev?.manuallyLabeled,
+              aiConfidence: matchedPrev?.aiConfidence,
+            };
+          }
+
           const baseGlyph = vectorizeGlyphFromBinary(
             proc.binary,
             proc.width,
@@ -398,11 +554,9 @@ export default function App() {
             savedScale
           );
 
-          const savedLsb = matchedPrev ? matchedPrev.leftSideBearing : leftBearingsRef.current[idx];
-          const savedRsb = matchedPrev ? matchedPrev.rightSideBearing : rightBearingsRef.current[idx];
-
           let finalGlyph: ExtractedGlyph = {
             ...baseGlyph,
+            glyphMode: 'vector',
             enabled: matchedPrev ? matchedPrev.enabled : baseGlyph.enabled,
             customSmooth: matchedPrev?.customSmooth,
             manuallyLabeled: matchedPrev?.manuallyLabeled,
@@ -440,17 +594,17 @@ export default function App() {
 
         setProcessed(proc);
         setBoxes(segments.map((s) => s.bbox));
-        setGlyphs(vectorized);
+        setGlyphs(builtGlyphs);
         setKerningPairs(
-          generateAutomaticKerningPairs(vectorized, {
+          generateAutomaticKerningPairs(builtGlyphs, {
             direction: dir,
             targetOpticalGap: kernGap,
           })
         );
         setCompiled(null);
 
-        if (shouldAutoRecognize && vectorized.length > 0 && !isSingle) {
-          void runSmartAutoRecognition(vectorized, proc, dir, { silent: false });
+        if (shouldAutoRecognize && builtGlyphs.length > 0 && !isSingle) {
+          void runSmartAutoRecognition(builtGlyphs, proc, dir, { silent: false });
         }
       } catch (err) {
         setProcessError(err instanceof Error ? err.message : 'שגיאה בעיבוד התמונה');
@@ -569,7 +723,9 @@ export default function App() {
     setProjectNotice(null);
     try {
       const loaded = await loadProjectFromCloud(projectId);
-      skipNextPipelineRef.current = true;
+      skipNextPipelineRef.current = Boolean(
+        loaded.sourceDataUrl && loaded.sourceDataUrl !== sourceDataUrl
+      );
 
       assignedCharsRef.current = loaded.glyphs.map((g) => g.char);
       const nextOffsets: Record<number, number> = {};
@@ -591,6 +747,7 @@ export default function App() {
 
       setDirection(loaded.direction);
       setSingleGlyphMode(loaded.singleGlyphMode);
+      setFontMode(loaded.glyphs.some((g) => isRasterGlyph(g)) ? 'raster' : 'vector');
       setTargetOpticalGap(loaded.targetOpticalGap);
       setMetadata(loaded.metadata);
       setCleanup(loaded.cleanup);
@@ -600,6 +757,8 @@ export default function App() {
       setKerningPairs(loaded.kerningPairs);
       setCurrentProjectId(loaded.id);
       setCurrentProjectName(loaded.name);
+      setCurrentLocalFilePath(null);
+      setCurrentLocalFileName(null);
       setCompiled(null);
       setEditingGlyphId(null);
       setAiMessage(null);
@@ -631,6 +790,187 @@ export default function App() {
       setLoadingProjectId(null);
     }
   };
+
+  const applyLoadedGlyphCraftFile = useCallback(
+    async (loaded: GlyphCraftProjectFileV1, filePath?: string | null) => {
+      skipNextPipelineRef.current = Boolean(
+        loaded.sourceDataUrl && loaded.sourceDataUrl !== sourceDataUrl
+      );
+
+      assignedCharsRef.current = loaded.glyphs.map((g) => g.char);
+      const nextOffsets: Record<number, number> = {};
+      const nextScales: Record<number, number> = {};
+      const nextLsb: Record<number, number> = {};
+      const nextRsb: Record<number, number> = {};
+      loaded.glyphs.forEach((g, idx) => {
+        nextOffsets[idx] = g.verticalOffset ?? 0;
+        nextScales[idx] = g.scalePercent ?? 100;
+        nextLsb[idx] = g.leftSideBearing;
+        if (typeof g.rightSideBearing === 'number') {
+          nextRsb[idx] = g.rightSideBearing;
+        }
+      });
+      verticalOffsetsRef.current = nextOffsets;
+      scalePercentsRef.current = nextScales;
+      leftBearingsRef.current = nextLsb;
+      rightBearingsRef.current = nextRsb;
+
+      setDirection(loaded.direction);
+      setSingleGlyphMode(loaded.singleGlyphMode);
+      setFontMode(loaded.fontMode);
+      setRasterRemoveBg(loaded.rasterRemoveBg);
+      setRasterBgTolerance(loaded.rasterBgTolerance);
+      setTargetOpticalGap(loaded.targetOpticalGap);
+      setMetadata(loaded.metadata);
+      setCleanup(loaded.cleanup);
+      setSmooth(loaded.smooth);
+      setGlyphs(loaded.glyphs);
+      setBoxes(loaded.glyphs.map((g) => g.bbox));
+      setKerningPairs(loaded.kerningPairs);
+      setCurrentProjectId(null);
+      setCurrentProjectName(loaded.name);
+      setCurrentLocalFilePath(filePath ?? null);
+      setCurrentLocalFileName(
+        filePath ? filePath.split(/[\\/]/).pop() || `${loaded.name}.glyphcraft` : `${loaded.name}.glyphcraft`
+      );
+      setCompiled(null);
+      setEditingGlyphId(null);
+      setAiMessage(null);
+      setProcessError(null);
+      setProjectError(null);
+      setSourceEraseHistory([]);
+      setUntouchedSourceDataUrl(loaded.untouchedSourceDataUrl ?? loaded.sourceDataUrl);
+      setSourceDataUrl(loaded.sourceDataUrl);
+      setIsProjectsModalOpen(false);
+      setProjectNotice(`הפרויקט "${loaded.name}" נפתח בהצלחה.`);
+      if (loaded.glyphs.length > 0) {
+        setActiveTab('glyphs');
+      } else {
+        setActiveTab('upload');
+      }
+
+      if (loaded.sourceDataUrl) {
+        try {
+          const proc = await preprocessImageForFont(loaded.sourceDataUrl, loaded.cleanup);
+          originalUpscaledImgRef.current = await loadImageElement(
+            proc.originalUpscaledDataUrl
+          ).catch(() => null);
+          setProcessed(proc);
+        } catch {
+          setProcessed(null);
+        }
+      } else {
+        originalUpscaledImgRef.current = null;
+        setProcessed(null);
+      }
+    },
+    [sourceDataUrl]
+  );
+
+  const handleSaveLocalProjectFile = async () => {
+    if (glyphs.length === 0 && !sourceDataUrl) {
+      setProjectError('יש להעלות תמונה או ליצור אותיות לפני שמירת קובץ פרויקט.');
+      return;
+    }
+    setProjectError(null);
+    setProjectNotice(null);
+    try {
+      const res = await saveProjectToComputer(
+        {
+          name: currentProjectName,
+          direction,
+          singleGlyphMode,
+          fontMode,
+          rasterRemoveBg,
+          rasterBgTolerance,
+          targetOpticalGap,
+          metadata,
+          cleanup,
+          smooth,
+          glyphs,
+          kerningPairs,
+          sourceDataUrl,
+          untouchedSourceDataUrl,
+        },
+        currentLocalFilePath
+      );
+      if (res.canceled) return;
+      if (res.filePath) setCurrentLocalFilePath(res.filePath);
+      setCurrentLocalFileName(res.fileName);
+      setProjectNotice(`קובץ הפרויקט "${res.fileName}" נשמר במחשב.`);
+    } catch (err) {
+      setProjectError(err instanceof Error ? err.message : 'שגיאה בשמירת קובץ הפרויקט למחשב');
+    }
+  };
+
+  const handleOpenLocalProjectFile = async () => {
+    setProjectError(null);
+    setProjectNotice(null);
+    const bridge = window.glyphCraftDesktop;
+    if (bridge?.isDesktop && typeof bridge.openProjectFile === 'function') {
+      try {
+        const res = await openProjectFileFromComputerViaDialog();
+        if (res.canceled || !res.project) return;
+        await applyLoadedGlyphCraftFile(res.project, res.filePath);
+      } catch (err) {
+        setProjectError(err instanceof Error ? err.message : 'שגיאה בפתיחת קובץ הפרויקט');
+      }
+      return;
+    }
+    localFileInputRef.current?.click();
+  };
+
+  const handleLocalProjectBrowserFileSelected = async (file: File) => {
+    setProjectError(null);
+    setProjectNotice(null);
+    try {
+      const parsed = await readProjectFromBrowserFile(file);
+      await applyLoadedGlyphCraftFile(parsed, file.name);
+    } catch (err) {
+      setProjectError(err instanceof Error ? err.message : 'קובץ הפרויקט שנבחר אינו תקין');
+    }
+  };
+
+  useEffect(() => {
+    const bridge = window.glyphCraftDesktop;
+    if (!bridge?.isDesktop) return;
+    let active = true;
+
+    if (typeof bridge.consumePendingProjectFile === 'function') {
+      void bridge
+        .consumePendingProjectFile()
+        .then((res) => {
+          if (!active || !res?.ok || !res.content) return;
+          try {
+            const parsed = parseGlyphCraftProjectJson(res.content);
+            void applyLoadedGlyphCraftFile(parsed, res.filePath);
+          } catch (err) {
+            setProjectError(err instanceof Error ? err.message : 'שגיאה בפתיחת קובץ הפרויקט');
+          }
+        })
+        .catch(() => undefined);
+    }
+
+    if (typeof bridge.onOpenProjectFile === 'function') {
+      const unsub = bridge.onOpenProjectFile((res) => {
+        if (!res?.content) return;
+        try {
+          const parsed = parseGlyphCraftProjectJson(res.content);
+          void applyLoadedGlyphCraftFile(parsed, res.filePath);
+        } catch (err) {
+          setProjectError(err instanceof Error ? err.message : 'שגיאה בפתיחת קובץ הפרויקט');
+        }
+      });
+      return () => {
+        active = false;
+        unsub();
+      };
+    }
+
+    return () => {
+      active = false;
+    };
+  }, [applyLoadedGlyphCraftFile]);
 
   const handleRenameCloudProject = async (projectId: string, nextName: string) => {
     setProjectError(null);
@@ -666,14 +1006,38 @@ export default function App() {
       return;
     }
     const timer = setTimeout(() => {
-      runPipeline(sourceDataUrl, cleanup, smooth, singleGlyphMode, direction, targetOpticalGap);
+      runPipeline(
+        sourceDataUrl,
+        cleanup,
+        smooth,
+        singleGlyphMode,
+        direction,
+        targetOpticalGap,
+        fontMode,
+        rasterRemoveBg,
+        rasterBgTolerance
+      );
     }, 110);
     return () => clearTimeout(timer);
     // Intentionally exclude targetOpticalGap so adjusting kern gap doesn't re-binarize the whole image
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sourceDataUrl, cleanup, smooth, singleGlyphMode, direction, runPipeline]);
+  }, [
+    sourceDataUrl,
+    cleanup,
+    smooth,
+    singleGlyphMode,
+    direction,
+    fontMode,
+    rasterRemoveBg,
+    rasterBgTolerance,
+    runPipeline,
+  ]);
 
   const handleUploadFile = (file: File) => {
+    if (file.name.toLowerCase().endsWith('.glyphcraft')) {
+      void handleLocalProjectBrowserFileSelected(file);
+      return;
+    }
     const reader = new FileReader();
     reader.onload = () => {
       const result = typeof reader.result === 'string' ? reader.result : null;
@@ -686,6 +1050,8 @@ export default function App() {
         glyphsRef.current = [];
         pendingAutoRecognizeRef.current = true;
         setCurrentProjectId(null);
+        setCurrentLocalFilePath(null);
+        setCurrentLocalFileName(null);
         setCurrentProjectName(file.name.replace(/\.[^.]+$/, '') || 'פרויקט פונט חדש');
         setProjectNotice(null);
         setAiMessage(null);
@@ -784,19 +1150,26 @@ export default function App() {
           rightBearingsRef.current[idx] = patch.rightSideBearing;
         }
 
-        if (
-          patch.advanceWidth !== undefined &&
-          patch.rightSideBearing === undefined &&
-          g.fontPathD
-        ) {
-          const b = measureSvgPathBounds(g.fontPathD);
-          if (b.valid) {
+        const glyphIsRaster = isRasterGlyph(nextGlyph);
+
+        if (patch.advanceWidth !== undefined && patch.rightSideBearing === undefined) {
+          if (glyphIsRaster && g.rasterFrame) {
             const nextRsb = Math.max(
               -500,
-              Math.min(800, Math.round(patch.advanceWidth - b.maxX))
+              Math.min(800, Math.round(patch.advanceWidth - g.rasterFrame.maxX))
             );
             nextGlyph.rightSideBearing = nextRsb;
             rightBearingsRef.current[idx] = nextRsb;
+          } else if (g.fontPathD) {
+            const b = measureSvgPathBounds(g.fontPathD);
+            if (b.valid) {
+              const nextRsb = Math.max(
+                -500,
+                Math.min(800, Math.round(patch.advanceWidth - b.maxX))
+              );
+              nextGlyph.rightSideBearing = nextRsb;
+              rightBearingsRef.current[idx] = nextRsb;
+            }
           }
         }
 
@@ -806,19 +1179,42 @@ export default function App() {
           patch.verticalOffset !== undefined ||
           patch.scalePercent !== undefined
         ) {
-          const rebuilt = rebuildFontPathD(nextGlyph, nextGlyph.customSmooth ?? smooth);
-          nextGlyph.fontPathD = rebuilt.fontPathD;
-          nextGlyph.rightSideBearing = rebuilt.resolvedRightSideBearing;
-          if (patch.rightSideBearing !== undefined) {
-            rightBearingsRef.current[idx] = rebuilt.resolvedRightSideBearing;
-          }
-          if (
-            (patch.leftSideBearing !== undefined ||
-              patch.rightSideBearing !== undefined ||
-              patch.scalePercent !== undefined) &&
-            patch.advanceWidth === undefined
-          ) {
-            nextGlyph.advanceWidth = rebuilt.advanceWidth;
+          if (glyphIsRaster) {
+            const updatedRaster = updateRasterGlyphMetrics(
+              nextGlyph,
+              nextGlyph.customSmooth ?? smooth
+            );
+            nextGlyph.rasterFrame = updatedRaster.rasterFrame;
+            nextGlyph.rightSideBearing = updatedRaster.rightSideBearing;
+            if (
+              patch.rightSideBearing !== undefined &&
+              typeof updatedRaster.rightSideBearing === 'number'
+            ) {
+              rightBearingsRef.current[idx] = updatedRaster.rightSideBearing;
+            }
+            if (
+              (patch.leftSideBearing !== undefined ||
+                patch.rightSideBearing !== undefined ||
+                patch.scalePercent !== undefined) &&
+              patch.advanceWidth === undefined
+            ) {
+              nextGlyph.advanceWidth = updatedRaster.advanceWidth;
+            }
+          } else {
+            const rebuilt = rebuildFontPathD(nextGlyph, nextGlyph.customSmooth ?? smooth);
+            nextGlyph.fontPathD = rebuilt.fontPathD;
+            nextGlyph.rightSideBearing = rebuilt.resolvedRightSideBearing;
+            if (patch.rightSideBearing !== undefined) {
+              rightBearingsRef.current[idx] = rebuilt.resolvedRightSideBearing;
+            }
+            if (
+              (patch.leftSideBearing !== undefined ||
+                patch.rightSideBearing !== undefined ||
+                patch.scalePercent !== undefined) &&
+              patch.advanceWidth === undefined
+            ) {
+              nextGlyph.advanceWidth = rebuilt.advanceWidth;
+            }
           }
         }
         editedGlyph = nextGlyph;
@@ -990,9 +1386,17 @@ export default function App() {
 
   const handleRetraceSingleGlyph = (glyphId: string, customSmooth: VectorSmoothSettings) => {
     if (!processed) return;
+    const rasterCanvas = canvasFromImageElement(originalUpscaledImgRef.current);
     setGlyphs((prev) =>
       prev.map((g, idx) => {
         if (g.id !== glyphId) return g;
+        if (isRasterGlyph(g) && rasterCanvas) {
+          const updated = updateRasterGlyphMetrics(
+            { ...g, customSmooth },
+            customSmooth
+          );
+          return updated;
+        }
         const retraced = vectorizeGlyphFromBinary(
           processed.binary,
           processed.width,
@@ -1011,6 +1415,7 @@ export default function App() {
         const preservedRsb = g.rightSideBearing ?? retraced.rightSideBearing;
         const withBearings: ExtractedGlyph = {
           ...retraced,
+          glyphMode: 'vector',
           id: g.id,
           enabled: g.enabled,
           leftSideBearing: preservedLsb,
@@ -1063,34 +1468,74 @@ export default function App() {
     leftBearingsRef.current = shiftForSplit(leftBearingsRef.current, target.leftSideBearing);
     rightBearingsRef.current = shiftForSplit(rightBearingsRef.current, target.rightSideBearing);
 
-    const firstGlyph = vectorizeGlyphFromBinary(
-      processed.binary,
-      processed.width,
-      processed.height,
-      orderedHalves[0],
-      target.rowBaselineY,
-      target.rowCapHeight,
-      idx,
-      target.char,
-      target.customSmooth ?? smooth,
-      originalUpscaledImgRef.current,
-      target.verticalOffset,
-      target.scalePercent
-    );
-    const secondGlyph = vectorizeGlyphFromBinary(
-      processed.binary,
-      processed.width,
-      processed.height,
-      orderedHalves[1],
-      target.rowBaselineY,
-      target.rowCapHeight,
-      idx + 1,
-      secondChar,
-      smooth,
-      originalUpscaledImgRef.current,
-      0,
-      100
-    );
+    const rasterCanvas =
+      (fontMode === 'raster' || isRasterGlyph(target))
+        ? canvasFromImageElement(originalUpscaledImgRef.current)
+        : null;
+
+    const firstGlyph = rasterCanvas
+      ? buildRasterGlyphFromBox({
+          sourceCanvas: rasterCanvas,
+          bbox: orderedHalves[0],
+          rowBaselineY: target.rowBaselineY,
+          rowCapHeight: target.rowCapHeight,
+          index: idx,
+          char: target.char,
+          settings: target.customSmooth ?? smooth,
+          removeBg: rasterRemoveBg,
+          bgTolerance: rasterBgTolerance,
+          verticalOffset: target.verticalOffset,
+          scalePercent: target.scalePercent,
+          leftSideBearing: target.leftSideBearing,
+          rightSideBearing: target.rightSideBearing,
+        })
+      : {
+          ...vectorizeGlyphFromBinary(
+            processed.binary,
+            processed.width,
+            processed.height,
+            orderedHalves[0],
+            target.rowBaselineY,
+            target.rowCapHeight,
+            idx,
+            target.char,
+            target.customSmooth ?? smooth,
+            originalUpscaledImgRef.current,
+            target.verticalOffset,
+            target.scalePercent
+          ),
+          glyphMode: 'vector' as const,
+        };
+
+    const secondGlyph = rasterCanvas
+      ? buildRasterGlyphFromBox({
+          sourceCanvas: rasterCanvas,
+          bbox: orderedHalves[1],
+          rowBaselineY: target.rowBaselineY,
+          rowCapHeight: target.rowCapHeight,
+          index: idx + 1,
+          char: secondChar,
+          settings: smooth,
+          removeBg: rasterRemoveBg,
+          bgTolerance: rasterBgTolerance,
+        })
+      : {
+          ...vectorizeGlyphFromBinary(
+            processed.binary,
+            processed.width,
+            processed.height,
+            orderedHalves[1],
+            target.rowBaselineY,
+            target.rowCapHeight,
+            idx + 1,
+            secondChar,
+            smooth,
+            originalUpscaledImgRef.current,
+            0,
+            100
+          ),
+          glyphMode: 'vector' as const,
+        };
 
     const updatedList = [...glyphs];
     updatedList.splice(
@@ -1135,20 +1580,44 @@ export default function App() {
     const avgBaseline = Math.round((current.rowBaselineY + next.rowBaselineY) / 2);
     const avgCapH = Math.round((current.rowCapHeight + next.rowCapHeight) / 2);
 
-    const mergedGlyph = vectorizeGlyphFromBinary(
-      processed.binary,
-      processed.width,
-      processed.height,
-      mergedBox,
-      avgBaseline,
-      avgCapH,
-      idx,
-      current.char,
-      current.customSmooth ?? smooth,
-      originalUpscaledImgRef.current,
-      current.verticalOffset,
-      current.scalePercent
-    );
+    const rasterCanvas =
+      (fontMode === 'raster' || isRasterGlyph(current))
+        ? canvasFromImageElement(originalUpscaledImgRef.current)
+        : null;
+
+    const mergedGlyph = rasterCanvas
+      ? buildRasterGlyphFromBox({
+          sourceCanvas: rasterCanvas,
+          bbox: mergedBox,
+          rowBaselineY: avgBaseline,
+          rowCapHeight: avgCapH,
+          index: idx,
+          char: current.char,
+          settings: current.customSmooth ?? smooth,
+          removeBg: rasterRemoveBg,
+          bgTolerance: rasterBgTolerance,
+          verticalOffset: current.verticalOffset,
+          scalePercent: current.scalePercent,
+          leftSideBearing: current.leftSideBearing,
+          rightSideBearing: current.rightSideBearing,
+        })
+      : {
+          ...vectorizeGlyphFromBinary(
+            processed.binary,
+            processed.width,
+            processed.height,
+            mergedBox,
+            avgBaseline,
+            avgCapH,
+            idx,
+            current.char,
+            current.customSmooth ?? smooth,
+            originalUpscaledImgRef.current,
+            current.verticalOffset,
+            current.scalePercent
+          ),
+          glyphMode: 'vector' as const,
+        };
 
     const nextChars = [...assignedCharsRef.current];
     nextChars.splice(idx, 2, current.char);
@@ -1248,6 +1717,9 @@ export default function App() {
           leftSideBearing: opt.leftSideBearing,
           rightSideBearing: opt.rightSideBearing,
         };
+        if (isRasterGlyph(updated)) {
+          return updateRasterGlyphMetrics(updated, g.customSmooth ?? smooth);
+        }
         const rebuilt = rebuildFontPathD(updated, g.customSmooth ?? smooth);
         return {
           ...updated,
@@ -1279,6 +1751,9 @@ export default function App() {
           leftSideBearing: opt.leftSideBearing,
           rightSideBearing: opt.rightSideBearing,
         };
+        if (isRasterGlyph(updated)) {
+          return updateRasterGlyphMetrics(updated, g.customSmooth ?? smooth);
+        }
         const rebuilt = rebuildFontPathD(updated, g.customSmooth ?? smooth);
         return {
           ...updated,
@@ -1344,7 +1819,34 @@ export default function App() {
   const hasGlyphs = glyphs.length > 0;
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#FAFAFA] text-[#09090B]">
+    <div
+      className="min-h-screen flex flex-col bg-[#FAFAFA] text-[#09090B]"
+      onDragOver={(e) => {
+        if (e.dataTransfer?.types?.includes('Files')) {
+          e.preventDefault();
+        }
+      }}
+      onDrop={(e) => {
+        const file = e.dataTransfer.files?.[0];
+        if (file && file.name.toLowerCase().endsWith('.glyphcraft')) {
+          e.preventDefault();
+          void handleLocalProjectBrowserFileSelected(file);
+        }
+      }}
+    >
+      <input
+        ref={localFileInputRef}
+        type="file"
+        accept=".glyphcraft,.json"
+        className="hidden"
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          if (f) {
+            void handleLocalProjectBrowserFileSelected(f);
+          }
+          e.target.value = '';
+        }}
+      />
       {/* Strict 3-Zone Top Bar Contract */}
       <header className="bg-white border-b border-zinc-200 px-6 h-16 flex items-center justify-between gap-8 sticky top-0 z-30">
         <a
@@ -1433,11 +1935,23 @@ export default function App() {
               />
             </label>
             <div className="hidden sm:flex items-center gap-2 text-xs text-zinc-500 tabular-nums">
-              <span>{currentProjectId ? 'שמור בענן' : 'טיוטה מקומית'}</span>
+              <span>
+                {currentProjectId
+                  ? 'שמור בענן'
+                  : currentLocalFileName
+                    ? `קובץ: ${currentLocalFileName}`
+                    : 'טיוטה מקומית'}
+              </span>
               {hasGlyphs && (
                 <>
                   <span aria-hidden="true">·</span>
                   <span>{glyphs.filter((g) => g.enabled).length} תווים פעילים</span>
+                </>
+              )}
+              {fontMode === 'raster' && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span className="text-[#1D4ED8] font-medium">מצב תמונה מקורית</span>
                 </>
               )}
             </div>
@@ -1470,6 +1984,27 @@ export default function App() {
                 </button>
               </div>
             )}
+
+            <button
+              type="button"
+              onClick={() => void handleOpenLocalProjectFile()}
+              className="px-3 py-1.5 text-xs font-medium border border-zinc-300 bg-white hover:bg-zinc-50 text-zinc-800 rounded-lg transition-colors flex items-center gap-1.5 whitespace-nowrap"
+              title="פתח פרויקט שמור במחשב (.glyphcraft)"
+            >
+              <Upload className="w-3.5 h-3.5 text-zinc-600" />
+              <span>פתח פרויקט</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={!hasGlyphs && !sourceDataUrl}
+              onClick={() => void handleSaveLocalProjectFile()}
+              className="px-3 py-1.5 text-xs font-semibold border border-zinc-900 bg-zinc-900 hover:bg-zinc-800 text-white rounded-lg transition-colors flex items-center gap-1.5 disabled:opacity-40 whitespace-nowrap"
+              title="שמור את הפרויקט במחשב כקובץ .glyphcraft"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>שמור (.glyphcraft)</span>
+            </button>
 
             {user ? (
               <button
@@ -1570,6 +2105,9 @@ export default function App() {
             glyphs={glyphs}
             cleanup={cleanup}
             smooth={smooth}
+            fontMode={fontMode}
+            rasterRemoveBg={rasterRemoveBg}
+            rasterBgTolerance={rasterBgTolerance}
             singleGlyphMode={singleGlyphMode}
             direction={direction}
             isProcessing={isProcessing}
@@ -1583,6 +2121,9 @@ export default function App() {
             onLoadSample={handleLoadSample}
             onChangeCleanup={setCleanup}
             onChangeSmooth={setSmooth}
+            onChangeFontMode={setFontMode}
+            onChangeRasterRemoveBg={setRasterRemoveBg}
+            onChangeRasterBgTolerance={setRasterBgTolerance}
             onChangeSingleGlyphMode={setSingleGlyphMode}
             onChangeDirection={(d) => {
               setDirection(d);
@@ -1738,6 +2279,7 @@ export default function App() {
         projects={savedProjects}
         currentProjectId={currentProjectId}
         currentProjectName={currentProjectName}
+        currentLocalFileName={currentLocalFileName}
         hasActiveGlyphs={glyphs.length > 0}
         isLoadingList={isLoadingProjects}
         isSaving={isSavingProject}
@@ -1749,6 +2291,8 @@ export default function App() {
         onSignOut={handleSignOutGoogle}
         onRefresh={refreshSavedProjects}
         onSaveProject={handleSaveCloudProject}
+        onSaveLocalFile={handleSaveLocalProjectFile}
+        onOpenLocalFile={handleOpenLocalProjectFile}
         onLoadProject={handleLoadCloudProject}
         onRenameProject={handleRenameCloudProject}
         onDeleteProject={handleDeleteCloudProject}

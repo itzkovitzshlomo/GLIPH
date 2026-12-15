@@ -305,40 +305,42 @@ export const StageGlyphGrid: React.FC<StageGlyphGridProps> = ({
             </button>
           </div>
 
-          <div className="flex items-center gap-1.5 border border-zinc-200 rounded-lg px-2 py-1 bg-zinc-50">
-            <span className="text-[11px] text-zinc-600 whitespace-nowrap">עובי:</span>
-            <button
-              type="button"
-              onClick={() =>
-                onChangeSmooth({
-                  ...smoothSettings,
-                  fontWeightDelta: Math.max(-5, (smoothSettings.fontWeightDelta ?? 0) - 1),
-                })
-              }
-              className="p-1 rounded hover:bg-zinc-200/80 text-zinc-700"
-              title="דקק את כל האותיות"
-            >
-              <Minus className="w-3 h-3" />
-            </button>
-            <span className="text-xs font-mono tabular-nums text-zinc-900 min-w-[32px] text-center" dir="ltr">
-              {(smoothSettings.fontWeightDelta ?? 0) > 0
-                ? `+${smoothSettings.fontWeightDelta}`
-                : smoothSettings.fontWeightDelta ?? 0}
-            </span>
-            <button
-              type="button"
-              onClick={() =>
-                onChangeSmooth({
-                  ...smoothSettings,
-                  fontWeightDelta: Math.min(6, (smoothSettings.fontWeightDelta ?? 0) + 1),
-                })
-              }
-              className="p-1 rounded hover:bg-zinc-200/80 text-zinc-700"
-              title="עבה את כל האותיות"
-            >
-              <Plus className="w-3 h-3" />
-            </button>
-          </div>
+          {glyphs.some((g) => g.glyphMode !== 'raster') && (
+            <div className="flex items-center gap-1.5 border border-zinc-200 rounded-lg px-2 py-1 bg-zinc-50">
+              <span className="text-[11px] text-zinc-600 whitespace-nowrap">עובי:</span>
+              <button
+                type="button"
+                onClick={() =>
+                  onChangeSmooth({
+                    ...smoothSettings,
+                    fontWeightDelta: Math.max(-5, (smoothSettings.fontWeightDelta ?? 0) - 1),
+                  })
+                }
+                className="p-1 rounded hover:bg-zinc-200/80 text-zinc-700"
+                title="דקק את כל האותיות"
+              >
+                <Minus className="w-3 h-3" />
+              </button>
+              <span className="text-xs font-mono tabular-nums text-zinc-900 min-w-[32px] text-center" dir="ltr">
+                {(smoothSettings.fontWeightDelta ?? 0) > 0
+                  ? `+${smoothSettings.fontWeightDelta}`
+                  : smoothSettings.fontWeightDelta ?? 0}
+              </span>
+              <button
+                type="button"
+                onClick={() =>
+                  onChangeSmooth({
+                    ...smoothSettings,
+                    fontWeightDelta: Math.min(6, (smoothSettings.fontWeightDelta ?? 0) + 1),
+                  })
+                }
+                className="p-1 rounded hover:bg-zinc-200/80 text-zinc-700"
+                title="עבה את כל האותיות"
+              >
+                <Plus className="w-3 h-3" />
+              </button>
+            </div>
+          )}
 
           <button
             type="button"
@@ -391,7 +393,15 @@ export const StageGlyphGrid: React.FC<StageGlyphGridProps> = ({
             <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 xl:grid-cols-6 gap-3">
               {filteredGlyphs.map((g) => {
                 const isSelected = selectedGlyph?.id === g.id;
-                const cardBounds = g.fontPathD ? measureSvgPathBounds(g.fontPathD) : null;
+                const gIsRaster =
+                  (g.glyphMode === 'raster' || (!g.fontPathD && Boolean(g.rasterDataUrl))) &&
+                  Boolean(g.rasterDataUrl && g.rasterFrame);
+                const cardBounds =
+                  gIsRaster && g.rasterFrame
+                    ? { ...g.rasterFrame, valid: true }
+                    : g.fontPathD
+                    ? measureSvgPathBounds(g.fontPathD)
+                    : null;
                 const vbMinX = Math.min(
                   -60,
                   Math.floor(g.leftSideBearing) - 40,
@@ -442,7 +452,7 @@ export const StageGlyphGrid: React.FC<StageGlyphGridProps> = ({
                         setSelectedId(g.id);
                         onOpenContourEditor(g.id);
                       }}
-                      title="לחץ לעריכת קווים, נקודות ומיקום בשורה"
+                      title="לחץ לעריכת מיקום ורווחים בשורה"
                       className="h-24 vector-grid-bg rounded border border-zinc-100 hover:border-[#2563EB] flex items-center justify-center p-1.5 transition-colors"
                     >
                       <svg viewBox={`${vbMinX} -920 ${vbWidth} 1200`} className="w-full h-full">
@@ -483,9 +493,20 @@ export const StageGlyphGrid: React.FC<StageGlyphGridProps> = ({
                           strokeWidth={5}
                           strokeDasharray="16 14"
                         />
-                        <g transform="scale(1, -1)">
-                          <path d={g.fontPathD} fill="#09090B" fillRule="evenodd" />
-                        </g>
+                        {gIsRaster && g.rasterDataUrl && g.rasterFrame ? (
+                          <image
+                            href={g.rasterDataUrl}
+                            x={g.rasterFrame.minX}
+                            y={-g.rasterFrame.maxY}
+                            width={Math.max(10, g.rasterFrame.maxX - g.rasterFrame.minX)}
+                            height={Math.max(10, g.rasterFrame.maxY - g.rasterFrame.minY)}
+                            preserveAspectRatio="none"
+                          />
+                        ) : (
+                          <g transform="scale(1, -1)">
+                            <path d={g.fontPathD} fill="#09090B" fillRule="evenodd" />
+                          </g>
+                        )}
                       </svg>
                     </div>
 
@@ -537,7 +558,14 @@ export const StageGlyphGrid: React.FC<StageGlyphGridProps> = ({
         </div>
 
         {/* Streamlined Right Inspector */}
-        {selectedGlyph && (
+        {selectedGlyph && (() => {
+          const selectedIsRaster =
+            selectedGlyph.glyphMode === 'raster' ||
+            (!selectedGlyph.fontPathD && Boolean(selectedGlyph.rasterDataUrl));
+          const effectiveInspectorView =
+            selectedIsRaster && inspectorView === 'overlay' ? 'vector' : inspectorView;
+
+          return (
           <aside className="bg-white border border-zinc-200 rounded-xl p-5 space-y-4 lg:sticky lg:top-20">
             <div className="flex items-center justify-between gap-2">
               <div>
@@ -545,7 +573,9 @@ export const StageGlyphGrid: React.FC<StageGlyphGridProps> = ({
                   עריכת האות &quot;{selectedGlyph.char}&quot;
                 </h3>
                 <p className="text-xs text-zinc-500 font-mono tabular-nums">
-                  {selectedGlyph.name} · {selectedGlyph.nodeCountSmooth} נקודות
+                  {selectedIsRaster
+                    ? `${selectedGlyph.name} · ${selectedGlyph.rasterWidthPx ?? Math.round(selectedGlyph.bbox.width)}×${selectedGlyph.rasterHeightPx ?? Math.round(selectedGlyph.bbox.height)}px · תמונה מקורית`
+                    : `${selectedGlyph.name} · ${selectedGlyph.nodeCountSmooth} נקודות`}
                 </p>
               </div>
               <button
@@ -561,7 +591,7 @@ export const StageGlyphGrid: React.FC<StageGlyphGridProps> = ({
               </button>
             </div>
 
-            {selectedGlyph.hasSelfIntersection && (
+            {selectedGlyph.hasSelfIntersection && !selectedIsRaster && (
               <div className="px-3 py-2 bg-amber-50 border border-amber-200 rounded-lg text-xs text-amber-900 flex items-center gap-2">
                 <AlertTriangle className="w-4 h-4 shrink-0 text-amber-600" />
                 <span>יש קו חופף באות זו. פתח את העורך הידני ולחץ &quot;החלק ומרק&quot;.</span>
@@ -570,21 +600,29 @@ export const StageGlyphGrid: React.FC<StageGlyphGridProps> = ({
 
             {/* Unified Single Viewer */}
             <div className="space-y-2">
-              <div className="grid grid-cols-3 gap-1 p-1 bg-zinc-100 rounded-lg">
-                <button
-                  type="button"
-                  onClick={() => setInspectorView('overlay')}
-                  className={`px-2 py-1 text-xs font-medium rounded-md transition-colors ${
-                    inspectorView === 'overlay' ? 'bg-white text-zinc-900 shadow-xs' : 'text-zinc-600'
-                  }`}
-                >
-                  השוואת קווים
-                </button>
+              <div
+                className={`grid ${selectedIsRaster ? 'grid-cols-2' : 'grid-cols-3'} gap-1 p-1 bg-zinc-100 rounded-lg`}
+              >
+                {!selectedIsRaster && (
+                  <button
+                    type="button"
+                    onClick={() => setInspectorView('overlay')}
+                    className={`px-2 py-1 text-xs font-medium rounded-md transition-colors ${
+                      effectiveInspectorView === 'overlay'
+                        ? 'bg-white text-zinc-900 shadow-xs'
+                        : 'text-zinc-600'
+                    }`}
+                  >
+                    השוואת קווים
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => setInspectorView('vector')}
                   className={`px-2 py-1 text-xs font-medium rounded-md transition-colors ${
-                    inspectorView === 'vector' ? 'bg-white text-zinc-900 shadow-xs' : 'text-zinc-600'
+                    effectiveInspectorView === 'vector'
+                      ? 'bg-white text-zinc-900 shadow-xs'
+                      : 'text-zinc-600'
                   }`}
                 >
                   מיקום ומרווח
@@ -593,7 +631,9 @@ export const StageGlyphGrid: React.FC<StageGlyphGridProps> = ({
                   type="button"
                   onClick={() => setInspectorView('source')}
                   className={`px-2 py-1 text-xs font-medium rounded-md transition-colors ${
-                    inspectorView === 'source' ? 'bg-white text-zinc-900 shadow-xs' : 'text-zinc-600'
+                    effectiveInspectorView === 'source'
+                      ? 'bg-white text-zinc-900 shadow-xs'
+                      : 'text-zinc-600'
                   }`}
                 >
                   תמונת מקור
@@ -602,12 +642,12 @@ export const StageGlyphGrid: React.FC<StageGlyphGridProps> = ({
 
               <div
                 onClick={() => onOpenContourEditor(selectedGlyph.id)}
-                title="לחץ לפתיחת עורך הנקודות המלא"
+                title={selectedIsRaster ? 'לחץ לפתיחת עורך המיקום והמרווחים' : 'לחץ לפתיחת עורך הנקודות המלא'}
                 className={`h-48 rounded-lg border border-zinc-200 flex items-center justify-center p-4 cursor-pointer hover:border-[#2563EB] transition-colors ${
-                  inspectorView === 'source' ? 'raster-checker-bg' : 'vector-grid-bg'
+                  effectiveInspectorView === 'source' ? 'raster-checker-bg' : 'vector-grid-bg'
                 }`}
               >
-                {inspectorView === 'source' ? (
+                {effectiveInspectorView === 'source' ? (
                   (selectedGlyph.rawPreviewDataUrl || selectedGlyph.previewDataUrl) && (
                     <img
                       src={selectedGlyph.rawPreviewDataUrl || selectedGlyph.previewDataUrl}
@@ -615,11 +655,14 @@ export const StageGlyphGrid: React.FC<StageGlyphGridProps> = ({
                       className="max-w-full max-h-full object-contain"
                     />
                   )
-                ) : inspectorView === 'vector' ? (
+                ) : effectiveInspectorView === 'vector' ? (
                   (() => {
-                    const b = selectedGlyph.fontPathD
-                      ? measureSvgPathBounds(selectedGlyph.fontPathD)
-                      : null;
+                    const b =
+                      selectedIsRaster && selectedGlyph.rasterFrame
+                        ? { ...selectedGlyph.rasterFrame, valid: true }
+                        : selectedGlyph.fontPathD
+                        ? measureSvgPathBounds(selectedGlyph.fontPathD)
+                        : null;
                     const minX = Math.min(
                       -120,
                       Math.floor(selectedGlyph.leftSideBearing) - 60,
@@ -678,9 +721,26 @@ export const StageGlyphGrid: React.FC<StageGlyphGridProps> = ({
                           strokeWidth={6}
                           strokeDasharray="14 10"
                         />
-                        <g transform="scale(1, -1)">
-                          <path d={selectedGlyph.fontPathD} fill="#09090B" fillRule="evenodd" />
-                        </g>
+                        {selectedIsRaster && selectedGlyph.rasterDataUrl && selectedGlyph.rasterFrame ? (
+                          <image
+                            href={selectedGlyph.rasterDataUrl}
+                            x={selectedGlyph.rasterFrame.minX}
+                            y={-selectedGlyph.rasterFrame.maxY}
+                            width={Math.max(
+                              10,
+                              selectedGlyph.rasterFrame.maxX - selectedGlyph.rasterFrame.minX
+                            )}
+                            height={Math.max(
+                              10,
+                              selectedGlyph.rasterFrame.maxY - selectedGlyph.rasterFrame.minY
+                            )}
+                            preserveAspectRatio="none"
+                          />
+                        ) : (
+                          <g transform="scale(1, -1)">
+                            <path d={selectedGlyph.fontPathD} fill="#09090B" fillRule="evenodd" />
+                          </g>
+                        )}
                       </svg>
                     );
                   })()
@@ -714,7 +774,9 @@ export const StageGlyphGrid: React.FC<StageGlyphGridProps> = ({
               className="w-full py-2.5 px-3 text-xs font-semibold bg-[#2563EB] hover:bg-[#1D4ED8] text-white rounded-lg transition-colors flex items-center justify-center gap-1.5"
             >
               <PenTool className="w-3.5 h-3.5" />
-              <span>ערוך נקודות, קווים ומיקום בשורה</span>
+              <span>
+                {selectedIsRaster ? 'ערוך מיקום, גובה ומרווחים' : 'ערוך נקודות, קווים ומיקום בשורה'}
+              </span>
             </button>
 
             <div className="grid grid-cols-3 gap-2">
@@ -826,9 +888,12 @@ export const StageGlyphGrid: React.FC<StageGlyphGridProps> = ({
               </div>
 
               {(() => {
-                const measured = selectedGlyph.fontPathD
-                  ? measureSvgPathBounds(selectedGlyph.fontPathD)
-                  : null;
+                const measured =
+                  selectedIsRaster && selectedGlyph.rasterFrame
+                    ? { ...selectedGlyph.rasterFrame, valid: true }
+                    : selectedGlyph.fontPathD
+                    ? measureSvgPathBounds(selectedGlyph.fontPathD)
+                    : null;
                 const rsbVal =
                   typeof selectedGlyph.rightSideBearing === 'number' &&
                   Number.isFinite(selectedGlyph.rightSideBearing)
@@ -1092,7 +1157,8 @@ export const StageGlyphGrid: React.FC<StageGlyphGridProps> = ({
               })()}
             </div>
           </aside>
-        )}
+          );
+        })()}
       </div>
     </div>
   );

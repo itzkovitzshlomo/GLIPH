@@ -141,8 +141,12 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
   onMergeWithNext,
   onAutoOptimizeGlyphSpacing,
 }) => {
+  const isRasterGlyph =
+    (glyph.glyphMode === 'raster' || (!glyph.fontPathD && Boolean(glyph.rasterDataUrl))) &&
+    Boolean(glyph.rasterDataUrl);
+
   const [canvasMode, setCanvasMode] = useState<'outlines' | 'metrics' | 'split' | 'overlay'>(
-    'outlines'
+    () => (glyph.glyphMode === 'raster' || (!glyph.fontPathD && Boolean(glyph.rasterDataUrl)) ? 'metrics' : 'outlines')
   );
   const [outlineTool, setOutlineTool] = useState<OutlineTool>('moveNode');
   const [outlineZoom, setOutlineZoom] = useState<number>(1);
@@ -182,7 +186,10 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
     activeNodeDragRef.current = null;
     activeMetricsDragRef.current = null;
     dragBaselineContoursRef.current = null;
-  }, [glyph.id, recommendedSplitRatio]);
+    if (isRasterGlyph) {
+      setCanvasMode((prev) => (prev === 'outlines' || prev === 'overlay' ? 'metrics' : prev));
+    }
+  }, [glyph.id, recommendedSplitRatio, isRasterGlyph]);
 
   useEffect(() => {
     if (!activeNodeDragRef.current) {
@@ -216,13 +223,20 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
     );
   }, [editableNodes, selectedAnchor]);
 
-  const glyphFontBounds = useMemo(
-    () =>
-      glyph.fontPathD
-        ? measureSvgPathBounds(glyph.fontPathD)
-        : { minX: 0, minY: 0, maxX: 0, maxY: 0, valid: false },
-    [glyph.fontPathD]
-  );
+  const glyphFontBounds = useMemo(() => {
+    if (isRasterGlyph && glyph.rasterFrame) {
+      return {
+        minX: glyph.rasterFrame.minX,
+        minY: glyph.rasterFrame.minY,
+        maxX: glyph.rasterFrame.maxX,
+        maxY: glyph.rasterFrame.maxY,
+        valid: true,
+      };
+    }
+    return glyph.fontPathD
+      ? measureSvgPathBounds(glyph.fontPathD)
+      : { minX: 0, minY: 0, maxX: 0, maxY: 0, valid: false };
+  }, [glyph.fontPathD, glyph.rasterFrame, isRasterGlyph]);
 
   const effectiveRightSideBearing = useMemo(() => {
     if (typeof glyph.rightSideBearing === 'number' && Number.isFinite(glyph.rightSideBearing)) {
@@ -889,22 +903,26 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
                 עורך האות &quot;{glyph.char}&quot;
               </h2>
               <p className="text-xs text-zinc-500 font-mono tabular-nums">
-                {glyph.name} · {editableNodes.length} נקודות · {glyph.contours.length} צורות
+                {isRasterGlyph
+                  ? `${glyph.name} · ${glyph.rasterWidthPx ?? Math.round(glyph.bbox.width)}×${glyph.rasterHeightPx ?? Math.round(glyph.bbox.height)}px · תמונה מקורית`
+                  : `${glyph.name} · ${editableNodes.length} נקודות · ${glyph.contours.length} צורות`}
               </p>
             </div>
           </div>
 
           <div className="flex items-center gap-2 flex-wrap">
             <div className="flex items-center gap-1 p-1 bg-zinc-100 rounded-lg">
-              <button
-                type="button"
-                onClick={() => setCanvasMode('outlines')}
-                className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
-                  canvasMode === 'outlines' ? 'bg-white text-zinc-900 shadow-xs' : 'text-zinc-600'
-                }`}
-              >
-                נקודות וקווים
-              </button>
+              {!isRasterGlyph && (
+                <button
+                  type="button"
+                  onClick={() => setCanvasMode('outlines')}
+                  className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+                    canvasMode === 'outlines' ? 'bg-white text-zinc-900 shadow-xs' : 'text-zinc-600'
+                  }`}
+                >
+                  נקודות וקווים
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => setCanvasMode('metrics')}
@@ -923,15 +941,17 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
               >
                 לפני / אחרי
               </button>
-              <button
-                type="button"
-                onClick={() => setCanvasMode('overlay')}
-                className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
-                  canvasMode === 'overlay' ? 'bg-white text-zinc-900 shadow-xs' : 'text-zinc-600'
-                }`}
-              >
-                גולמי מול חלק
-              </button>
+              {!isRasterGlyph && (
+                <button
+                  type="button"
+                  onClick={() => setCanvasMode('overlay')}
+                  className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+                    canvasMode === 'overlay' ? 'bg-white text-zinc-900 shadow-xs' : 'text-zinc-600'
+                  }`}
+                >
+                  גולמי מול חלק
+                </button>
+              )}
             </div>
 
             <button
@@ -1607,49 +1627,106 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
                     </text>
 
                     {/* Visual Left Neighbor Ghost Glyph */}
-                    {neighborPreview.visualLeftGlyph && (
-                      <g
-                        transform={`translate(${neighborPreview.leftOffsetX}, 0) scale(1, -1)`}
-                        opacity={0.34}
-                        pointerEvents="none"
-                      >
-                        <path
-                          d={neighborPreview.visualLeftGlyph.fontPathD}
-                          fill="#52525B"
-                          fillRule="evenodd"
-                        />
-                      </g>
-                    )}
+                    {neighborPreview.visualLeftGlyph && (() => {
+                      const nb = neighborPreview.visualLeftGlyph;
+                      const nbRaster =
+                        (nb.glyphMode === 'raster' || (!nb.fontPathD && Boolean(nb.rasterDataUrl))) &&
+                        Boolean(nb.rasterDataUrl && nb.rasterFrame);
+                      return nbRaster && nb.rasterDataUrl && nb.rasterFrame ? (
+                        <g
+                          transform={`translate(${neighborPreview.leftOffsetX}, 0)`}
+                          opacity={0.34}
+                          pointerEvents="none"
+                        >
+                          <image
+                            href={nb.rasterDataUrl}
+                            x={nb.rasterFrame.minX}
+                            y={-nb.rasterFrame.maxY}
+                            width={Math.max(10, nb.rasterFrame.maxX - nb.rasterFrame.minX)}
+                            height={Math.max(10, nb.rasterFrame.maxY - nb.rasterFrame.minY)}
+                            preserveAspectRatio="none"
+                          />
+                        </g>
+                      ) : (
+                        <g
+                          transform={`translate(${neighborPreview.leftOffsetX}, 0) scale(1, -1)`}
+                          opacity={0.34}
+                          pointerEvents="none"
+                        >
+                          <path d={nb.fontPathD} fill="#52525B" fillRule="evenodd" />
+                        </g>
+                      );
+                    })()}
 
                     {/* Visual Right Neighbor Ghost Glyph */}
-                    {neighborPreview.visualRightGlyph && (
+                    {neighborPreview.visualRightGlyph && (() => {
+                      const nb = neighborPreview.visualRightGlyph;
+                      const nbRaster =
+                        (nb.glyphMode === 'raster' || (!nb.fontPathD && Boolean(nb.rasterDataUrl))) &&
+                        Boolean(nb.rasterDataUrl && nb.rasterFrame);
+                      return nbRaster && nb.rasterDataUrl && nb.rasterFrame ? (
+                        <g
+                          transform={`translate(${neighborPreview.rightOffsetX}, 0)`}
+                          opacity={0.34}
+                          pointerEvents="none"
+                        >
+                          <image
+                            href={nb.rasterDataUrl}
+                            x={nb.rasterFrame.minX}
+                            y={-nb.rasterFrame.maxY}
+                            width={Math.max(10, nb.rasterFrame.maxX - nb.rasterFrame.minX)}
+                            height={Math.max(10, nb.rasterFrame.maxY - nb.rasterFrame.minY)}
+                            preserveAspectRatio="none"
+                          />
+                        </g>
+                      ) : (
+                        <g
+                          transform={`translate(${neighborPreview.rightOffsetX}, 0) scale(1, -1)`}
+                          opacity={0.34}
+                          pointerEvents="none"
+                        >
+                          <path d={nb.fontPathD} fill="#52525B" fillRule="evenodd" />
+                        </g>
+                      );
+                    })()}
+
+                    {/* Active Glyph (Draggable body: direct hit target so crossing x=0/advanceWidth never blocks moving) */}
+                    {isRasterGlyph && glyph.rasterDataUrl && glyph.rasterFrame ? (
+                      <g className="cursor-move" onPointerDown={startMetricsBodyDrag}>
+                        <image
+                          href={glyph.rasterDataUrl}
+                          x={glyph.rasterFrame.minX}
+                          y={-glyph.rasterFrame.maxY}
+                          width={Math.max(10, glyph.rasterFrame.maxX - glyph.rasterFrame.minX)}
+                          height={Math.max(10, glyph.rasterFrame.maxY - glyph.rasterFrame.minY)}
+                          preserveAspectRatio="none"
+                        />
+                        <rect
+                          x={glyph.rasterFrame.minX}
+                          y={-glyph.rasterFrame.maxY}
+                          width={Math.max(10, glyph.rasterFrame.maxX - glyph.rasterFrame.minX)}
+                          height={Math.max(10, glyph.rasterFrame.maxY - glyph.rasterFrame.minY)}
+                          fill="transparent"
+                          stroke="#2563EB"
+                          strokeWidth={3.5}
+                          strokeDasharray="10 6"
+                        />
+                      </g>
+                    ) : (
                       <g
-                        transform={`translate(${neighborPreview.rightOffsetX}, 0) scale(1, -1)`}
-                        opacity={0.34}
-                        pointerEvents="none"
+                        transform="scale(1, -1)"
+                        className="cursor-move"
+                        onPointerDown={startMetricsBodyDrag}
                       >
                         <path
-                          d={neighborPreview.visualRightGlyph.fontPathD}
-                          fill="#52525B"
+                          d={glyph.fontPathD}
+                          fill="rgba(9, 9, 11, 0.9)"
+                          stroke="#2563EB"
+                          strokeWidth={5}
                           fillRule="evenodd"
                         />
                       </g>
                     )}
-
-                    {/* Active Glyph (Draggable body: direct hit target so crossing x=0/advanceWidth never blocks moving) */}
-                    <g
-                      transform="scale(1, -1)"
-                      className="cursor-move"
-                      onPointerDown={startMetricsBodyDrag}
-                    >
-                      <path
-                        d={glyph.fontPathD}
-                        fill="rgba(9, 9, 11, 0.9)"
-                        stroke="#2563EB"
-                        strokeWidth={5}
-                        fillRule="evenodd"
-                      />
-                    </g>
 
                     {/* Left Margin Boundary Wall (Draggable LSB) */}
                     <g
@@ -1736,9 +1813,17 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
               <div className="w-full max-w-[440px] space-y-4">
                 <div className="aspect-square bg-white border border-zinc-200 rounded-xl relative overflow-hidden select-none shadow-xs">
                   <div className="absolute inset-0 p-6 flex items-center justify-center vector-grid-bg">
-                    <svg viewBox={`0 0 ${padW} ${padH}`} className="w-full h-full">
-                      <path d={glyph.smoothSvgPath} fill="#09090B" fillRule="evenodd" />
-                    </svg>
+                    {isRasterGlyph && glyph.rasterDataUrl ? (
+                      <img
+                        src={glyph.rasterDataUrl}
+                        alt="תמונת אות חתוכה"
+                        className="w-full h-full object-contain"
+                      />
+                    ) : (
+                      <svg viewBox={`0 0 ${padW} ${padH}`} className="w-full h-full">
+                        <path d={glyph.smoothSvgPath} fill="#09090B" fillRule="evenodd" />
+                      </svg>
+                    )}
                   </div>
 
                   <div
@@ -1761,7 +1846,7 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
                     מקור מטושטש
                   </span>
                   <span className="absolute top-2.5 right-2.5 text-[11px] font-medium bg-white/90 px-2 py-0.5 rounded border border-zinc-200 text-[#1D4ED8]">
-                    וקטור מוחלק
+                    {isRasterGlyph ? 'תמונה מקורית' : 'וקטור מוחלק'}
                   </span>
                 </div>
 
@@ -1856,31 +1941,35 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
                 </label>
               </div>
 
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={applyExtraPolish}
-                  className="px-3 py-2 text-xs font-medium bg-[#2563EB] hover:bg-[#1D4ED8] text-white rounded-lg transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap"
-                >
-                  <Sparkles className="w-3.5 h-3.5" />
-                  <span>החלק ומרק אות זו</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onRemoveSmallContours(glyph.id)}
-                  className="px-3 py-2 text-xs font-medium border border-zinc-300 bg-white hover:bg-zinc-50 text-zinc-800 rounded-lg transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap"
-                >
-                  <Trash2 className="w-3.5 h-3.5 text-zinc-500" />
-                  <span>נקה כתמים זעירים</span>
-                </button>
-              </div>
+              {!isRasterGlyph && (
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={applyExtraPolish}
+                    className="px-3 py-2 text-xs font-medium bg-[#2563EB] hover:bg-[#1D4ED8] text-white rounded-lg transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap"
+                  >
+                    <Sparkles className="w-3.5 h-3.5" />
+                    <span>החלק ומרק אות זו</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onRemoveSmallContours(glyph.id)}
+                    className="px-3 py-2 text-xs font-medium border border-zinc-300 bg-white hover:bg-zinc-50 text-zinc-800 rounded-lg transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap"
+                  >
+                    <Trash2 className="w-3.5 h-3.5 text-zinc-500" />
+                    <span>נקה כתמים זעירים</span>
+                  </button>
+                </div>
+              )}
 
               <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"
                   disabled={!canSplitGlyph}
                   onClick={() => {
-                    if (splitGuideActive) {
+                    if (isRasterGlyph) {
+                      onSplitGlyph(glyph.id, recommendedSplitRatio);
+                    } else if (splitGuideActive) {
                       onSplitGlyph(glyph.id, manualSplitRatio);
                     } else {
                       setCanvasMode('outlines');
@@ -1888,13 +1977,13 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
                     }
                   }}
                   className={`px-2.5 py-2 text-xs font-medium border rounded-lg transition-colors flex items-center justify-center gap-1.5 disabled:opacity-40 whitespace-nowrap ${
-                    splitGuideActive
+                    splitGuideActive && !isRasterGlyph
                       ? 'border-amber-500 bg-amber-500 text-white'
                       : 'border-amber-300 bg-amber-50/70 hover:bg-amber-100/70 text-amber-900'
                   }`}
                 >
                   <Scissors className="w-3.5 h-3.5" />
-                  <span>{splitGuideActive ? 'חתוך בקו האדום' : 'פצל שתי אותיות'}</span>
+                  <span>{splitGuideActive && !isRasterGlyph ? 'חתוך בקו האדום' : 'פצל שתי אותיות'}</span>
                 </button>
                 <button
                   type="button"
@@ -2305,6 +2394,8 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
               </div>
             </div>
 
+            {!isRasterGlyph && (
+            <>
             <hr className="border-zinc-200" />
 
             {/* Collapsible Advanced Smoothing & Sub-Contours */}
@@ -2501,6 +2592,8 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
                 </div>
               )}
             </div>
+            </>
+            )}
           </div>
         </div>
       </div>

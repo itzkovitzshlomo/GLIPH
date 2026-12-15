@@ -1,4 +1,18 @@
 export type FontFormat = 'otf' | 'ttf' | 'woff' | 'woff2' | 'svg' | 'eot';
+export type FontBuildMode = 'vector' | 'raster';
+
+export interface RasterGlyphMask {
+  cols: number;
+  rows: number;
+  bitsHex: string;
+}
+
+export interface RasterGlyphFrame {
+  minX: number;
+  minY: number;
+  maxX: number;
+  maxY: number;
+}
 
 export interface ImageCleanupSettings {
   upscaleFactor: number; // 1 | 2 | 3 | 4
@@ -46,6 +60,7 @@ export interface ExtractedGlyph {
   char: string; // e.g. "א", "A", "1"
   unicode: number; // charCodeAt(0)
   name: string; // e.g. "uni05D0"
+  glyphMode?: FontBuildMode; // 'vector' (default) or 'raster' (non-vectorized original image)
   bbox: BoundingBox; // in preprocessed upscaled image coordinates
   rowBaselineY: number; // baseline Y in preprocessed image coords
   rowCapHeight: number; // reference cap height in preprocessed image coords
@@ -55,6 +70,11 @@ export interface ExtractedGlyph {
   contours: GlyphContour[]; // individual toggleable subpaths
   smoothSvgPath: string; // SVG path after de-bumping in local glyph pixel coords (Y-down)
   fontPathD: string; // Normalized SVG path in 1000 UPM coords (Y-up, baseline at 0)
+  rasterDataUrl?: string; // Transparent or original PNG cropped from upscaled source image
+  rasterWidthPx?: number;
+  rasterHeightPx?: number;
+  rasterMask?: RasterGlyphMask; // 48x48 occupancy bitmask for synchronous spacing/kerning
+  rasterFrame?: RasterGlyphFrame; // Target 1000 UPM Y-up placement frame
   advanceWidth: number; // in UPM (1000 scale)
   leftSideBearing: number;
   rightSideBearing?: number;

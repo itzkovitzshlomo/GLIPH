@@ -367,6 +367,17 @@ export const StageExportFormats: React.FC<StageExportFormatsProps> = ({
             </button>
           </div>
 
+          {glyphs.some(
+            (g) => g.glyphMode === 'raster' || (!g.fontPathD && Boolean(g.rasterDataUrl))
+          ) && (
+            <div className="px-5 py-3 bg-blue-50/75 border-b border-blue-100 text-xs text-blue-950 leading-relaxed">
+              פונט זה נבנה ישירות מתמונות המקור (ללא וקטוריזציה) ומוטמע בטבלאות צבע ותמונה תקניות
+              (<span className="font-mono">OpenType SVG + CBLC/CBDT</span>). מומלץ להוריד{' '}
+              <span className="font-semibold">TTF</span>, <span className="font-semibold">OTF</span> או{' '}
+              <span className="font-semibold">WOFF2</span>.
+            </div>
+          )}
+
           {/* Primary Desktop & Design Formats */}
           <div className="divide-y divide-zinc-200">
             {DESKTOP_FORMATS.map((item) => {

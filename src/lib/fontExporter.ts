@@ -23,12 +23,20 @@ export async function requestCompileFont(
   kerningPairs: Array<{ leftChar: string; rightChar: string; value: number }> = []
 ): Promise<CompileFontResponse> {
   const enabledGlyphs = glyphs
-    .filter((g) => g.enabled && g.fontPathD.trim().length > 0 && g.char.trim().length > 0)
+    .filter(
+      (g) =>
+        g.enabled &&
+        g.char.trim().length > 0 &&
+        (g.fontPathD.trim().length > 0 || (g.glyphMode === 'raster' && Boolean(g.rasterDataUrl && g.rasterFrame)))
+    )
     .map((g) => ({
       char: g.char,
       unicode: g.char.codePointAt(0) ?? g.unicode,
       name: g.name,
+      glyphMode: g.glyphMode ?? 'vector',
       fontPathD: g.fontPathD,
+      rasterDataUrl: g.rasterDataUrl,
+      rasterFrame: g.rasterFrame,
       advanceWidth: g.advanceWidth,
       leftSideBearing: g.leftSideBearing,
       strokeWeightPx: g.strokeWeightPx,

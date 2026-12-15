@@ -202,7 +202,17 @@ export function computeFontEnvelopeMetrics(glyphs: GlyphInput[]): {
 
   for (const g of glyphs) {
     if (g.advanceWidth > 0) advs.push(g.advanceWidth);
-    const b = measureFontPathBounds(g.fontPathD);
+    const b = g.fontPathD && g.fontPathD.trim()
+      ? measureFontPathBounds(g.fontPathD)
+      : g.rasterFrame
+        ? {
+            minX: g.rasterFrame.minX,
+            minY: g.rasterFrame.minY,
+            maxX: g.rasterFrame.maxX,
+            maxY: g.rasterFrame.maxY,
+            valid: true,
+          }
+        : { minX: 0, minY: 0, maxX: 0, maxY: 0, valid: false };
     if (b.valid) {
       if (b.minX < xMin) xMin = b.minX;
       if (b.minY < yMin) yMin = b.minY;
@@ -572,7 +582,18 @@ export function buildNiqqudAndBaseAnchors(
   const baseAnchors: BaseGlyphAnchors[] = [];
   for (const g of glyphs) {
     if (g.unicode < 0x05d0 || g.unicode > 0x05ea) continue;
-    const b = measureFontPathBounds(g.fontPathD);
+    const b =
+      g.fontPathD && g.fontPathD.trim()
+        ? measureFontPathBounds(g.fontPathD)
+        : g.rasterFrame
+          ? {
+              minX: g.rasterFrame.minX,
+              minY: g.rasterFrame.minY,
+              maxX: g.rasterFrame.maxX,
+              maxY: g.rasterFrame.maxY,
+              valid: true,
+            }
+          : { minX: 0, minY: 0, maxX: 0, maxY: 0, valid: false };
     if (!b.valid) continue;
     baseAnchors.push({
       unicode: g.unicode,

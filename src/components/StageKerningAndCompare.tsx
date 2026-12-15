@@ -292,7 +292,9 @@ export const StageKerningAndCompare: React.FC<StageKerningAndCompareProps> = ({
 
             <div className="p-4 vector-grid-bg flex flex-col justify-between space-y-2">
               <span className="text-xs font-medium text-[#1D4ED8]">
-                תוצר וקטורי נקי
+                {activeGlyphs.some((g) => g.glyphMode === 'raster' && Boolean(g.rasterDataUrl))
+                  ? 'תמונות אותיות חתוכות (ללא וקטור)'
+                  : 'תוצר וקטורי נקי'}
               </span>
               <div className="flex flex-wrap gap-2 justify-center items-center py-2">
                 {activeGlyphs.map((g) => (
@@ -300,15 +302,23 @@ export const StageKerningAndCompare: React.FC<StageKerningAndCompareProps> = ({
                     key={g.id}
                     type="button"
                     onClick={() => onSelectGlyph(g.id)}
-                    className="w-11 h-11 rounded border border-zinc-200 bg-white hover:border-[#2563EB] p-1.5 transition-colors"
+                    className="w-11 h-11 rounded border border-zinc-200 bg-white hover:border-[#2563EB] p-1.5 transition-colors flex items-center justify-center"
                     title={`ערוך את "${g.char}"`}
                   >
-                    <svg
-                      viewBox={`0 0 ${g.bbox.width + 8} ${g.bbox.height + 8}`}
-                      className="w-full h-full"
-                    >
-                      <path d={g.smoothSvgPath} fill="#09090B" fillRule="evenodd" />
-                    </svg>
+                    {g.glyphMode === 'raster' && g.rasterDataUrl ? (
+                      <img
+                        src={g.rasterDataUrl}
+                        alt={g.char}
+                        className="w-full h-full object-contain"
+                      />
+                    ) : (
+                      <svg
+                        viewBox={`0 0 ${g.bbox.width + 8} ${g.bbox.height + 8}`}
+                        className="w-full h-full"
+                      >
+                        <path d={g.smoothSvgPath} fill="#09090B" fillRule="evenodd" />
+                      </svg>
+                    )}
                   </button>
                 ))}
               </div>

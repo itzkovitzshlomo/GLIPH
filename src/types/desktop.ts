@@ -33,6 +33,21 @@ export interface DesktopUpdaterConfigPatch {
   autoCheck?: boolean;
 }
 
+export interface ProjectFileSaveResult {
+  ok: boolean;
+  canceled?: boolean;
+  filePath?: string;
+  error?: string;
+}
+
+export interface ProjectFileOpenResult {
+  ok: boolean;
+  canceled?: boolean;
+  filePath?: string;
+  content?: string;
+  error?: string;
+}
+
 export interface GlyphCraftDesktopBridge {
   isDesktop: boolean;
   platform: string;
@@ -43,6 +58,16 @@ export interface GlyphCraftDesktopBridge {
   installUpdate: () => Promise<{ ok: boolean; error?: string }>;
   openExternalUrl: (url: string) => Promise<void>;
   onUpdaterState: (callback: (state: DesktopUpdaterState) => void) => () => void;
+  saveProjectFile: (
+    content: string,
+    suggestedName: string,
+    existingFilePath?: string | null
+  ) => Promise<ProjectFileSaveResult>;
+  openProjectFile: () => Promise<ProjectFileOpenResult>;
+  consumePendingProjectFile: () => Promise<ProjectFileOpenResult | null>;
+  onOpenProjectFile: (
+    callback: (payload: { filePath: string; content: string }) => void
+  ) => () => void;
 }
 
 declare global {

@@ -282,37 +282,57 @@ export function runBinaryFontQa(params: {
         : `קיימות ${22 - missingBase.length}/22 רגילות ו-${5 - missingSofiot.length}/5 סופיות · חסרות: ${missingAll.join(' ')}`,
   });
 
-  // 7. Geometry: self-intersections + stroke weight consistency + kerning/GPOS
-  const selfHits = params.userSourceGlyphs.filter((g) => g.hasSelfIntersection);
-  const strokes = params.userSourceGlyphs
-    .map((g) => g.strokeWeightPx ?? 0)
-    .filter((w) => w > 0)
-    .sort((a, b) => a - b);
-  let strokeStatus: 'pass' | 'warn' = 'pass';
-  let strokeDetail = 'אין הצטלבויות עצמיות בקונטור';
-  if (selfHits.length > 0) {
-    strokeDetail = `נמצאו הצטלבויות עצמיות ב-${selfHits.length} גליפים (${selfHits.map((g) => g.char).join(', ')})`;
-  }
-  if (strokes.length >= 3) {
-    const med = strokes[Math.floor(strokes.length * 0.5)];
-    const minS = strokes[0];
-    const maxS = strokes[strokes.length - 1];
-    const maxRatio = Math.max(med / Math.max(0.5, minS), maxS / Math.max(0.5, med));
-    if (maxRatio > 1.55) {
-      strokeStatus = 'warn';
-      strokeDetail += ` · סטיית עובי קו בין אותיות (${minS.toFixed(1)}–${maxS.toFixed(1)}px, חציון ${med.toFixed(1)}px)`;
-    } else {
-      strokeDetail += ` · עובי קו אחיד (חציון ${med.toFixed(1)}px)`;
-    }
-  }
+  // 7. Geometry / Color Bitmap Image Font validation
+  const rasterCount = params.userSourceGlyphs.filter(
+    (g) => g.glyphMode === 'raster' || (Boolean(g.rasterDataUrl) && !g.fontPathD.trim())
+  ).length;
+  const isRasterFont = rasterCount > 0;
 
-  checks.push({
-    id: 'geometry-stroke',
-    category: 'geometry',
-    label: 'גאומטריית קונטור, מניעת Self-Intersection ועובי קו אחיד',
-    status: selfHits.length > 0 ? 'warn' : strokeStatus,
-    detail: strokeDetail,
-  });
+  if (isRasterFont) {
+    const hasSvgTable = otfDir.tables.has('SVG ') && ttfDir.tables.has('SVG ');
+    const hasCblcCbdt = ttfDir.tables.has('CBLC') && ttfDir.tables.has('CBDT');
+    checks.push({
+      id: 'geometry-stroke',
+      category: 'geometry',
+      label: 'גליפים מתמונה מקורית (OpenType SVG + CBLC/CBDT)',
+      status: hasSvgTable && hasCblcCbdt ? 'pass' : hasSvgTable || hasCblcCbdt ? 'warn' : 'fail',
+      detail:
+        hasSvgTable && hasCblcCbdt
+          ? `מוטמעות ${rasterCount} תמונות PNG מקוריות בטבלאות OpenType SVG ו-CBLC/CBDT ללא וקטוריזציה`
+          : `סטטוס טבלאות תמונה: SVG=${hasSvgTable}, CBLC/CBDT=${hasCblcCbdt}`,
+    });
+  } else {
+    const selfHits = params.userSourceGlyphs.filter((g) => g.hasSelfIntersection);
+    const strokes = params.userSourceGlyphs
+      .map((g) => g.strokeWeightPx ?? 0)
+      .filter((w) => w > 0)
+      .sort((a, b) => a - b);
+    let strokeStatus: 'pass' | 'warn' = 'pass';
+    let strokeDetail = 'אין הצטלבויות עצמיות בקונטור';
+    if (selfHits.length > 0) {
+      strokeDetail = `נמצאו הצטלבויות עצמיות ב-${selfHits.length} גליפים (${selfHits.map((g) => g.char).join(', ')})`;
+    }
+    if (strokes.length >= 3) {
+      const med = strokes[Math.floor(strokes.length * 0.5)];
+      const minS = strokes[0];
+      const maxS = strokes[strokes.length - 1];
+      const maxRatio = Math.max(med / Math.max(0.5, minS), maxS / Math.max(0.5, med));
+      if (maxRatio > 1.55) {
+        strokeStatus = 'warn';
+        strokeDetail += ` · סטיית עובי קו בין אותיות (${minS.toFixed(1)}–${maxS.toFixed(1)}px, חציון ${med.toFixed(1)}px)`;
+      } else {
+        strokeDetail += ` · עובי קו אחיד (חציון ${med.toFixed(1)}px)`;
+      }
+    }
+
+    checks.push({
+      id: 'geometry-stroke',
+      category: 'geometry',
+      label: 'גאומטריית קונטור, מניעת Self-Intersection ועובי קו אחיד',
+      status: selfHits.length > 0 ? 'warn' : strokeStatus,
+      detail: strokeDetail,
+    });
+  }
 
   const hasGpos = otfDir.tables.has('GPOS') && ttfDir.tables.has('GPOS');
   checks.push({

@@ -19,4 +19,18 @@ contextBridge.exposeInMainWorld('glyphCraftDesktop', {
       ipcRenderer.removeListener('updater:state', handler);
     };
   },
+  saveProjectFile: (content, suggestedName, existingFilePath) =>
+    ipcRenderer.invoke('project:save-file', { content, suggestedName, existingFilePath }),
+  openProjectFile: () => ipcRenderer.invoke('project:open-file'),
+  consumePendingProjectFile: () => ipcRenderer.invoke('project:consume-pending-open'),
+  onOpenProjectFile: (callback) => {
+    if (typeof callback !== 'function') {
+      return () => {};
+    }
+    const handler = (_event, payload) => callback(payload);
+    ipcRenderer.on('project:opened-from-os', handler);
+    return () => {
+      ipcRenderer.removeListener('project:opened-from-os', handler);
+    };
+  },
 });

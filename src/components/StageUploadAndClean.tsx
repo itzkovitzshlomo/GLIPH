@@ -14,6 +14,7 @@ import {
 import type {
   BoundingBox,
   ExtractedGlyph,
+  FontBuildMode,
   ImageCleanupSettings,
   VectorSmoothSettings,
 } from '../types/font';
@@ -26,6 +27,9 @@ interface StageUploadAndCleanProps {
   glyphs: ExtractedGlyph[];
   cleanup: ImageCleanupSettings;
   smooth: VectorSmoothSettings;
+  fontMode: FontBuildMode;
+  rasterRemoveBg: boolean;
+  rasterBgTolerance: number;
   singleGlyphMode: boolean;
   direction: 'rtl' | 'ltr';
   isProcessing: boolean;
@@ -37,6 +41,9 @@ interface StageUploadAndCleanProps {
   onLoadSample: (mode: 'hebrew' | 'latin') => void;
   onChangeCleanup: (next: ImageCleanupSettings) => void;
   onChangeSmooth: (next: VectorSmoothSettings) => void;
+  onChangeFontMode: (mode: FontBuildMode) => void;
+  onChangeRasterRemoveBg: (removeBg: boolean) => void;
+  onChangeRasterBgTolerance: (tolerance: number) => void;
   onChangeSingleGlyphMode: (single: boolean) => void;
   onChangeDirection: (dir: 'rtl' | 'ltr') => void;
   onRunAiRecognize: () => void;
@@ -54,6 +61,9 @@ export const StageUploadAndClean: React.FC<StageUploadAndCleanProps> = ({
   glyphs,
   cleanup,
   smooth,
+  fontMode,
+  rasterRemoveBg,
+  rasterBgTolerance,
   singleGlyphMode,
   direction,
   isProcessing,
@@ -65,6 +75,9 @@ export const StageUploadAndClean: React.FC<StageUploadAndCleanProps> = ({
   onLoadSample,
   onChangeCleanup,
   onChangeSmooth,
+  onChangeFontMode,
+  onChangeRasterRemoveBg,
+  onChangeRasterBgTolerance,
   onChangeSingleGlyphMode,
   onChangeDirection,
   onRunAiRecognize,
@@ -199,7 +212,10 @@ export const StageUploadAndClean: React.FC<StageUploadAndCleanProps> = ({
     e.preventDefault();
     setIsDragging(false);
     const file = e.dataTransfer.files?.[0];
-    if (file && file.type.startsWith('image/')) {
+    if (
+      file &&
+      (file.type.startsWith('image/') || file.name.toLowerCase().endsWith('.glyphcraft'))
+    ) {
       onUploadFile(file);
     }
   };
@@ -283,7 +299,7 @@ export const StageUploadAndClean: React.FC<StageUploadAndCleanProps> = ({
           <input
             ref={fileInputRef}
             type="file"
-            accept="image/*"
+            accept="image/*,.glyphcraft"
             className="hidden"
             onChange={(e) => {
               const f = e.target.files?.[0];
@@ -307,7 +323,9 @@ export const StageUploadAndClean: React.FC<StageUploadAndCleanProps> = ({
           >
             <Upload className="w-5 h-5 mx-auto text-zinc-500 mb-1.5" />
             <p className="text-sm font-medium text-zinc-800">גרור תמונה לכאן או לחץ לבחירה</p>
-            <p className="text-xs text-zinc-500 mt-1">צילום, סריקה או צילום מסך (PNG, JPG)</p>
+            <p className="text-xs text-zinc-500 mt-1">
+              צילום, סריקה, PNG/JPG או קובץ פרויקט .glyphcraft
+            </p>
           </div>
 
           <div className="grid grid-cols-2 gap-2">
@@ -333,6 +351,39 @@ export const StageUploadAndClean: React.FC<StageUploadAndCleanProps> = ({
         {/* Step 2: Essential Everyday Settings */}
         <div className="space-y-4">
           <h2 className="text-sm font-semibold text-zinc-900">2. הגדרות בסיסיות</h2>
+
+          <div className="space-y-1.5">
+            <span className="block text-xs text-zinc-600">שיטת בניית הפונט</span>
+            <div className="grid grid-cols-2 gap-1 p-1 bg-zinc-100 rounded-lg">
+              <button
+                type="button"
+                onClick={() => onChangeFontMode('vector')}
+                className={`px-2 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+                  fontMode === 'vector'
+                    ? 'bg-white text-zinc-900 shadow-xs'
+                    : 'text-zinc-600 hover:text-zinc-900'
+                }`}
+              >
+                וקטורי מוחלק
+              </button>
+              <button
+                type="button"
+                onClick={() => onChangeFontMode('raster')}
+                className={`px-2 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+                  fontMode === 'raster'
+                    ? 'bg-white text-zinc-900 shadow-xs'
+                    : 'text-zinc-600 hover:text-zinc-900'
+                }`}
+              >
+                תמונה מקורית (ללא וקטור)
+              </button>
+            </div>
+            {fontMode === 'raster' && (
+              <p className="text-[11px] text-zinc-500 leading-relaxed">
+                שומר על הפיקסלים, הצבעים והמרקם המקוריים מהתמונה בתוך קובץ הפונט ללא המרה לקווים.
+              </p>
+            )}
+          </div>
 
           <div className="space-y-1.5">
             <span className="block text-xs text-zinc-600">מה יש בתמונה?</span>
@@ -381,6 +432,38 @@ export const StageUploadAndClean: React.FC<StageUploadAndCleanProps> = ({
               </button>
             </div>
           </div>
+
+          {fontMode === 'raster' && (
+            <div className="space-y-2.5 border border-zinc-200 rounded-lg p-3 bg-zinc-50/70">
+              <label className="flex items-center justify-between cursor-pointer">
+                <span className="text-xs font-medium text-zinc-800">הפוך רקע לשקוף סביב האותיות</span>
+                <input
+                  type="checkbox"
+                  checked={rasterRemoveBg}
+                  onChange={(e) => onChangeRasterRemoveBg(e.target.checked)}
+                  className="w-4 h-4 accent-[#2563EB] rounded"
+                />
+              </label>
+
+              {rasterRemoveBg && (
+                <label className="block space-y-1">
+                  <div className="flex justify-between text-xs">
+                    <span className="text-zinc-700">רגישות להסרת רקע</span>
+                    <span className="font-mono tabular-nums text-zinc-500">{rasterBgTolerance}</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={10}
+                    max={130}
+                    step={2}
+                    value={rasterBgTolerance}
+                    onChange={(e) => onChangeRasterBgTolerance(Number(e.target.value))}
+                    className="w-full accent-[#2563EB]"
+                  />
+                </label>
+              )}
+            </div>
+          )}
 
           <div className="space-y-1.5">
             <span className="block text-xs text-zinc-600">איכות התמונה המקורית</span>
@@ -439,29 +522,31 @@ export const StageUploadAndClean: React.FC<StageUploadAndCleanProps> = ({
             />
           </label>
 
-          <label className="block space-y-1">
-            <div className="flex justify-between text-xs">
-              <span className="text-zinc-700">עובי קו כללי</span>
-              <span className="font-mono tabular-nums text-zinc-500" dir="ltr">
-                {(smooth.fontWeightDelta ?? 0) === 0
-                  ? 'רגיל'
-                  : (smooth.fontWeightDelta ?? 0) > 0
-                  ? `+${smooth.fontWeightDelta}`
-                  : smooth.fontWeightDelta}
-              </span>
-            </div>
-            <input
-              type="range"
-              min={-5}
-              max={6}
-              step={1}
-              value={smooth.fontWeightDelta ?? 0}
-              onChange={(e) =>
-                onChangeSmooth({ ...smooth, fontWeightDelta: Number(e.target.value) })
-              }
-              className="w-full accent-[#2563EB]"
-            />
-          </label>
+          {fontMode === 'vector' && (
+            <label className="block space-y-1">
+              <div className="flex justify-between text-xs">
+                <span className="text-zinc-700">עובי קו כללי</span>
+                <span className="font-mono tabular-nums text-zinc-500" dir="ltr">
+                  {(smooth.fontWeightDelta ?? 0) === 0
+                    ? 'רגיל'
+                    : (smooth.fontWeightDelta ?? 0) > 0
+                    ? `+${smooth.fontWeightDelta}`
+                    : smooth.fontWeightDelta}
+                </span>
+              </div>
+              <input
+                type="range"
+                min={-5}
+                max={6}
+                step={1}
+                value={smooth.fontWeightDelta ?? 0}
+                onChange={(e) =>
+                  onChangeSmooth({ ...smooth, fontWeightDelta: Number(e.target.value) })
+                }
+                className="w-full accent-[#2563EB]"
+              />
+            </label>
+          )}
 
           <label className="flex items-center justify-between pt-0.5 cursor-pointer">
             <span className="text-xs text-zinc-700">אותיות בהירות על רקע כהה</span>
@@ -615,91 +700,95 @@ export const StageUploadAndClean: React.FC<StageUploadAndCleanProps> = ({
                 )}
               </div>
 
-              <hr className="border-zinc-200" />
+              {fontMode === 'vector' && (
+                <>
+                  <hr className="border-zinc-200" />
 
-              <label className="block space-y-1">
-                <div className="flex justify-between text-xs">
-                  <span className="text-zinc-700">החלקת גבשושים</span>
-                  <span className="font-mono tabular-nums text-zinc-500">
-                    {smooth.curveSimplifyTolerance.toFixed(1)}px
-                  </span>
-                </div>
-                <input
-                  type="range"
-                  min={0}
-                  max={5}
-                  step={0.2}
-                  value={smooth.curveSimplifyTolerance}
-                  onChange={(e) =>
-                    onChangeSmooth({ ...smooth, curveSimplifyTolerance: Number(e.target.value) })
-                  }
-                  className="w-full accent-[#2563EB]"
-                />
-              </label>
+                  <label className="block space-y-1">
+                    <div className="flex justify-between text-xs">
+                      <span className="text-zinc-700">החלקת גבשושים</span>
+                      <span className="font-mono tabular-nums text-zinc-500">
+                        {smooth.curveSimplifyTolerance.toFixed(1)}px
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0}
+                      max={5}
+                      step={0.2}
+                      value={smooth.curveSimplifyTolerance}
+                      onChange={(e) =>
+                        onChangeSmooth({ ...smooth, curveSimplifyTolerance: Number(e.target.value) })
+                      }
+                      className="w-full accent-[#2563EB]"
+                    />
+                  </label>
 
-              <label className="block space-y-1">
-                <div className="flex justify-between text-xs">
-                  <span className="text-zinc-700">עיגול פינות</span>
-                  <span className="font-mono tabular-nums text-zinc-500">{smooth.alphaMax.toFixed(2)}</span>
-                </div>
-                <input
-                  type="range"
-                  min={0.2}
-                  max={1.33}
-                  step={0.05}
-                  value={smooth.alphaMax}
-                  onChange={(e) => onChangeSmooth({ ...smooth, alphaMax: Number(e.target.value) })}
-                  className="w-full accent-[#2563EB]"
-                />
-              </label>
+                  <label className="block space-y-1">
+                    <div className="flex justify-between text-xs">
+                      <span className="text-zinc-700">עיגול פינות</span>
+                      <span className="font-mono tabular-nums text-zinc-500">{smooth.alphaMax.toFixed(2)}</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0.2}
+                      max={1.33}
+                      step={0.05}
+                      value={smooth.alphaMax}
+                      onChange={(e) => onChangeSmooth({ ...smooth, alphaMax: Number(e.target.value) })}
+                      className="w-full accent-[#2563EB]"
+                    />
+                  </label>
 
-              <label className="block space-y-1">
-                <div className="flex justify-between text-xs">
-                  <span className="text-zinc-700">יישור קווים ישרים</span>
-                  <span className="font-mono tabular-nums text-zinc-500">
-                    {smooth.straightenThresholdDeg.toFixed(1)}°
-                  </span>
-                </div>
-                <input
-                  type="range"
-                  min={0}
-                  max={5}
-                  step={0.5}
-                  value={smooth.straightenThresholdDeg}
-                  onChange={(e) =>
-                    onChangeSmooth({ ...smooth, straightenThresholdDeg: Number(e.target.value) })
-                  }
-                  className="w-full accent-[#2563EB]"
-                />
-              </label>
+                  <label className="block space-y-1">
+                    <div className="flex justify-between text-xs">
+                      <span className="text-zinc-700">יישור קווים ישרים</span>
+                      <span className="font-mono tabular-nums text-zinc-500">
+                        {smooth.straightenThresholdDeg.toFixed(1)}°
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0}
+                      max={5}
+                      step={0.5}
+                      value={smooth.straightenThresholdDeg}
+                      onChange={(e) =>
+                        onChangeSmooth({ ...smooth, straightenThresholdDeg: Number(e.target.value) })
+                      }
+                      className="w-full accent-[#2563EB]"
+                    />
+                  </label>
 
-              <label className="block space-y-1">
-                <div className="flex justify-between text-xs">
-                  <span className="text-zinc-700">סינון לכלוך זעיר</span>
-                  <span className="font-mono tabular-nums text-zinc-500">{smooth.turdSize}</span>
-                </div>
-                <input
-                  type="range"
-                  min={2}
-                  max={60}
-                  step={2}
-                  value={smooth.turdSize}
-                  onChange={(e) => onChangeSmooth({ ...smooth, turdSize: Number(e.target.value) })}
-                  className="w-full accent-[#2563EB]"
-                />
-              </label>
+                  <label className="block space-y-1">
+                    <div className="flex justify-between text-xs">
+                      <span className="text-zinc-700">סינון לכלוך זעיר</span>
+                      <span className="font-mono tabular-nums text-zinc-500">{smooth.turdSize}</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={2}
+                      max={60}
+                      step={2}
+                      value={smooth.turdSize}
+                      onChange={(e) => onChangeSmooth({ ...smooth, turdSize: Number(e.target.value) })}
+                      className="w-full accent-[#2563EB]"
+                    />
+                  </label>
 
-              <label className="flex items-center justify-between pt-1 cursor-pointer">
-                <span className="text-xs text-zinc-700">איזון אופטי לאותיות עגולות</span>
-                <input
-                  type="checkbox"
-                  checked={smooth.opticalOvershoot !== false}
-                  onChange={(e) =>
-                    onChangeSmooth({ ...smooth, opticalOvershoot: e.target.checked })
-                  }
-                  className="w-4 h-4 accent-[#2563EB] rounded"
-                />
-              </label>
+                  <label className="flex items-center justify-between pt-1 cursor-pointer">
+                    <span className="text-xs text-zinc-700">איזון אופטי לאותיות עגולות</span>
+                    <input
+                      type="checkbox"
+                      checked={smooth.opticalOvershoot !== false}
+                      onChange={(e) =>
+                        onChangeSmooth({ ...smooth, opticalOvershoot: e.target.checked })
+                      }
+                      className="w-4 h-4 accent-[#2563EB] rounded"
+                    />
+                  </label>
+                </>
+              )}
             </div>
           )}
         </div>
@@ -723,7 +812,7 @@ export const StageUploadAndClean: React.FC<StageUploadAndCleanProps> = ({
                     : 'text-zinc-600 hover:text-zinc-900'
                 }`}
               >
-                אותיות מנוקות
+                {fontMode === 'raster' ? 'אותיות מהתמונה' : 'אותיות מנוקות'}
               </button>
               <button
                 type="button"
@@ -957,31 +1046,36 @@ export const StageUploadAndClean: React.FC<StageUploadAndCleanProps> = ({
                       className="absolute inset-0 w-full h-full pointer-events-none"
                       preserveAspectRatio="none"
                     >
-                      {glyphs.map((g) => (
-                        <g
-                          key={g.id}
-                          transform={`translate(${Math.max(0, g.bbox.x - 4)}, ${Math.max(0, g.bbox.y - 4)})`}
-                        >
-                          <path
-                            d={g.smoothSvgPath}
-                            fill="rgba(37, 99, 235, 0.16)"
-                            stroke="#2563EB"
-                            strokeWidth={Math.max(1.2, processed.width / 700)}
-                            fillRule="evenodd"
-                          />
-                          <rect
-                            x={2}
-                            y={2}
-                            width={g.bbox.width + 4}
-                            height={g.bbox.height + 4}
-                            fill="none"
-                            stroke="#2563EB"
-                            strokeWidth={Math.max(1.2, processed.width / 700)}
-                            strokeDasharray="4 3"
-                            opacity={0.55}
-                          />
-                        </g>
-                      ))}
+                      {glyphs.map((g) => {
+                        const gRaster = g.glyphMode === 'raster' && Boolean(g.rasterDataUrl);
+                        return (
+                          <g
+                            key={g.id}
+                            transform={`translate(${Math.max(0, g.bbox.x - 4)}, ${Math.max(0, g.bbox.y - 4)})`}
+                          >
+                            {!gRaster && g.smoothSvgPath && (
+                              <path
+                                d={g.smoothSvgPath}
+                                fill="rgba(37, 99, 235, 0.16)"
+                                stroke="#2563EB"
+                                strokeWidth={Math.max(1.2, processed.width / 700)}
+                                fillRule="evenodd"
+                              />
+                            )}
+                            <rect
+                              x={2}
+                              y={2}
+                              width={g.bbox.width + 4}
+                              height={g.bbox.height + 4}
+                              fill="none"
+                              stroke="#2563EB"
+                              strokeWidth={Math.max(1.2, processed.width / 700)}
+                              strokeDasharray="4 3"
+                              opacity={0.55}
+                            />
+                          </g>
+                        );
+                      })}
                     </svg>
                   )}
 
@@ -1019,51 +1113,68 @@ export const StageUploadAndClean: React.FC<StageUploadAndCleanProps> = ({
                 <div className="w-full flex justify-center">
                   <svg
                     viewBox={`0 0 ${processed.width} ${processed.height}`}
-                    className="max-w-full max-h-[580px] bg-white rounded-lg border border-zinc-200"
+                    className={`max-w-full max-h-[580px] rounded-lg border border-zinc-200 ${
+                      fontMode === 'raster' ? 'raster-checker-bg' : 'bg-white'
+                    }`}
                   >
-                    {glyphs.map((g, idx) => (
-                      <g
-                        key={g.id}
-                        transform={`translate(${Math.max(0, g.bbox.x - 4)}, ${Math.max(0, g.bbox.y - 4)})`}
-                        onClick={() => onSelectGlyph(g.id)}
-                        className="cursor-pointer group"
-                      >
-                        <rect
-                          x={0}
-                          y={0}
-                          width={g.bbox.width + 8}
-                          height={g.bbox.height + 8}
-                          fill="transparent"
-                        />
-                        <path
-                          d={g.smoothSvgPath}
-                          fill={g.enabled ? '#09090B' : '#A1A1AA'}
-                          fillRule="evenodd"
-                        />
-                        <rect
-                          x={2}
-                          y={2}
-                          width={g.bbox.width + 4}
-                          height={g.bbox.height + 4}
-                          fill="none"
-                          stroke="#2563EB"
-                          strokeWidth={Math.max(1.5, processed.width / 650)}
-                          strokeDasharray="4 3"
-                          opacity={0.7}
-                          className="group-hover:opacity-100"
-                        />
-                        <text
-                          x={4}
-                          y={-4}
-                          fill="#2563EB"
-                          fontSize={Math.max(14, Math.round(processed.height / 32))}
-                          fontFamily="JetBrains Mono, monospace"
-                          fontWeight="600"
+                    {glyphs.map((g, idx) => {
+                      const gRaster = g.glyphMode === 'raster' && Boolean(g.rasterDataUrl);
+                      return (
+                        <g
+                          key={g.id}
+                          transform={`translate(${Math.max(0, g.bbox.x - 4)}, ${Math.max(0, g.bbox.y - 4)})`}
+                          onClick={() => onSelectGlyph(g.id)}
+                          className="cursor-pointer group"
                         >
-                          {idx}: {g.char}
-                        </text>
-                      </g>
-                    ))}
+                          <rect
+                            x={0}
+                            y={0}
+                            width={g.bbox.width + 8}
+                            height={g.bbox.height + 8}
+                            fill="transparent"
+                          />
+                          {gRaster && g.rasterDataUrl ? (
+                            <image
+                              href={g.rasterDataUrl}
+                              x={4}
+                              y={4}
+                              width={g.bbox.width}
+                              height={g.bbox.height}
+                              preserveAspectRatio="none"
+                              opacity={g.enabled ? 1 : 0.35}
+                            />
+                          ) : (
+                            <path
+                              d={g.smoothSvgPath}
+                              fill={g.enabled ? '#09090B' : '#A1A1AA'}
+                              fillRule="evenodd"
+                            />
+                          )}
+                          <rect
+                            x={2}
+                            y={2}
+                            width={g.bbox.width + 4}
+                            height={g.bbox.height + 4}
+                            fill="none"
+                            stroke="#2563EB"
+                            strokeWidth={Math.max(1.5, processed.width / 650)}
+                            strokeDasharray="4 3"
+                            opacity={0.7}
+                            className="group-hover:opacity-100"
+                          />
+                          <text
+                            x={4}
+                            y={-4}
+                            fill="#2563EB"
+                            fontSize={Math.max(14, Math.round(processed.height / 32))}
+                            fontFamily="JetBrains Mono, monospace"
+                            fontWeight="600"
+                          >
+                            {idx}: {g.char}
+                          </text>
+                        </g>
+                      );
+                    })}
                     {glyphs.length === 0 && boxes.length === 0 && (
                       <text
                         x={processed.width / 2}

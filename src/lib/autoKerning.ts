@@ -1,5 +1,6 @@
 import svgpath from 'svgpath';
 import type { ExtractedGlyph, KerningPair } from '../types/font';
+import { isMaskBitSet } from './rasterGlyphExtractor';
 
 const SLICES = 36;
 const RASTER_SIZE = 120;
@@ -67,13 +68,56 @@ function drawPathOnCanvas(ctx: CanvasRenderingContext2D, fontPathD: string): voi
 }
 
 export function computeGlyphProfile(glyph: ExtractedGlyph): GlyphContourProfile {
+  const leftEdges = new Array<number>(SLICES).fill(Infinity);
+  const rightEdges = new Array<number>(SLICES).fill(Infinity);
+
+  // Fast synchronous optical profile for non-vectorized raster image glyphs
+  if (!glyph.fontPathD.trim() && glyph.rasterMask && glyph.rasterFrame) {
+    const { cols, rows } = glyph.rasterMask;
+    const frame = glyph.rasterFrame;
+    const frameW = Math.max(1, frame.maxX - frame.minX);
+    const frameH = Math.max(1, frame.maxY - frame.minY);
+    const ySpan = Y_MAX - Y_MIN;
+
+    for (let s = 0; s < SLICES; s++) {
+      // Slice s maps top-down in Y-up coordinate space (consistent with canvas rendering above)
+      const sliceTopY = Y_MAX - (s / SLICES) * ySpan;
+      const sliceBotY = Y_MAX - ((s + 1) / SLICES) * ySpan;
+      if (sliceTopY < frame.minY || sliceBotY > frame.maxY) continue;
+
+      const rStart = Math.max(0, Math.floor(((frame.maxY - Math.min(frame.maxY, sliceTopY)) / frameH) * rows));
+      const rEnd = Math.min(rows, Math.max(rStart + 1, Math.ceil(((frame.maxY - Math.max(frame.minY, sliceBotY)) / frameH) * rows)));
+
+      let minCol = cols;
+      let maxCol = -1;
+      for (let r = rStart; r < rEnd; r++) {
+        for (let c = 0; c < cols; c++) {
+          if (isMaskBitSet(glyph.rasterMask, c, r)) {
+            if (c < minCol) minCol = c;
+            if (c > maxCol) maxCol = c;
+          }
+        }
+      }
+      if (maxCol >= minCol) {
+        const leftUpm = frame.minX + (minCol / cols) * frameW;
+        const rightUpm = frame.minX + ((maxCol + 1) / cols) * frameW;
+        leftEdges[s] = leftUpm;
+        rightEdges[s] = glyph.advanceWidth - rightUpm;
+      }
+    }
+
+    return {
+      char: glyph.char,
+      advanceWidth: glyph.advanceWidth,
+      leftEdges,
+      rightEdges,
+    };
+  }
+
   const canvas = document.createElement('canvas');
   canvas.width = RASTER_SIZE;
   canvas.height = RASTER_SIZE;
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
-
-  const leftEdges = new Array<number>(SLICES).fill(Infinity);
-  const rightEdges = new Array<number>(SLICES).fill(Infinity);
 
   if (!ctx || !glyph.fontPathD.trim()) {
     return {
@@ -193,7 +237,12 @@ export function generateAutomaticKerningPairs(
     maxPairs?: number;
   }
 ): KerningPair[] {
-  const active = glyphs.filter((g) => g.enabled && g.char.trim().length > 0 && g.fontPathD.trim().length > 0);
+  const active = glyphs.filter(
+    (g) =>
+      g.enabled &&
+      g.char.trim().length > 0 &&
+      (g.fontPathD.trim().length > 0 || (g.glyphMode === 'raster' && Boolean(g.rasterMask && g.rasterFrame)))
+  );
   if (active.length < 2) return [];
 
   const targetGap = options.targetOpticalGap ?? 125;

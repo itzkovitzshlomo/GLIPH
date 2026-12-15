@@ -1,5 +1,6 @@
 import svgpath from 'svgpath';
 import type { ExtractedGlyph } from '../types/font';
+import { isMaskBitSet } from './rasterGlyphExtractor';
 import { measureSvgPathBounds } from './vectorSmoother';
 
 const GRID = 24;
@@ -205,17 +206,48 @@ function getTemplatesForChar(ch: string): ShapeDescriptor[] {
 }
 
 function extractDescriptorForGlyph(glyph: ExtractedGlyph): ShapeDescriptor | null {
-  if (typeof document === 'undefined' || !glyph.smoothSvgPath.trim()) return null;
-  const bounds = measureSvgPathBounds(glyph.smoothSvgPath);
-  if (!bounds.valid) return null;
+  if (typeof document === 'undefined') return null;
 
-  const bw = Math.max(1, bounds.maxX - bounds.minX);
-  const bh = Math.max(1, bounds.maxY - bounds.minY);
   const canvas = document.createElement('canvas');
   canvas.width = 64;
   canvas.height = 64;
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
   if (!ctx) return null;
+
+  if (!glyph.smoothSvgPath.trim()) {
+    if (!glyph.rasterMask) return null;
+    const { cols, rows } = glyph.rasterMask;
+    const cw = Math.max(1, glyph.bbox.width);
+    const ch = Math.max(1, glyph.bbox.height);
+    const scale = Math.min(52 / cw, 52 / ch);
+    const dw = cw * scale;
+    const dh = ch * scale;
+    const ox = (64 - dw) * 0.5;
+    const oy = (64 - dh) * 0.5;
+    const cellW = dw / cols;
+    const cellH = dh / rows;
+
+    ctx.clearRect(0, 0, 64, 64);
+    ctx.fillStyle = '#000000';
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        if (isMaskBitSet(glyph.rasterMask, c, r)) {
+          ctx.fillRect(ox + c * cellW, oy + r * cellH, Math.ceil(cellW), Math.ceil(cellH));
+        }
+      }
+    }
+
+    const rf = glyph.rasterFrame;
+    const hasDescender = Boolean(rf && rf.minY < -75);
+    const hasAscender = Boolean(rf && rf.maxY > 770);
+    return extractDescriptorFromCanvas(canvas, hasDescender, hasAscender, false, cw / ch);
+  }
+
+  const bounds = measureSvgPathBounds(glyph.smoothSvgPath);
+  if (!bounds.valid) return null;
+
+  const bw = Math.max(1, bounds.maxX - bounds.minX);
+  const bh = Math.max(1, bounds.maxY - bounds.minY);
 
   const scale = Math.min(52 / bw, 52 / bh);
   ctx.clearRect(0, 0, 64, 64);

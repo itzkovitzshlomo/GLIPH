@@ -69,6 +69,14 @@
       "electron/preload.cjs",
       "package.json"
     ],
+    "fileAssociations": [
+      {
+        "ext": "glyphcraft",
+        "name": "GlyphCraft Project",
+        "description": "GlyphCraft Font Studio Project File",
+        "role": "Editor"
+      }
+    ],
     "win": {
       "target": [
         {
