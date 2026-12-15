@@ -158,6 +158,7 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
   const [manualSplitRatio, setManualSplitRatio] = useState(recommendedSplitRatio);
   const [contextSampleText, setContextSampleText] = useState('');
   const [showAdvancedSmooth, setShowAdvancedSmooth] = useState(false);
+  const [metricsNudgeStep, setMetricsNudgeStep] = useState<number>(10);
 
   const outlineSvgRef = useRef<SVGSVGElement>(null);
   const metricsSvgRef = useRef<SVGSVGElement>(null);
@@ -278,6 +279,43 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
     },
     [selectedAnchor, editableNodes, glyph.contours, pushContourUndoAndApply]
   );
+
+  // Keyboard arrow nudging inside metrics (positioning) mode
+  useEffect(() => {
+    if (canvasMode !== 'metrics') return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return;
+      const step = e.shiftKey ? 25 : 5;
+      const lsbVal = Math.round(glyph.leftSideBearing);
+      const vVal = Math.round(glyph.verticalOffset);
+      if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        onUpdateGlyph(glyph.id, { verticalOffset: Math.min(700, vVal + step) });
+      } else if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        onUpdateGlyph(glyph.id, { verticalOffset: Math.max(-600, vVal - step) });
+      } else if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        const nextLsb = Math.max(-500, lsbVal - step);
+        const dx = nextLsb - lsbVal;
+        onUpdateGlyph(glyph.id, {
+          leftSideBearing: nextLsb,
+          rightSideBearing: Math.min(800, effectiveRightSideBearing - dx),
+        });
+      } else if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        const nextLsb = Math.min(800, lsbVal + step);
+        const dx = nextLsb - lsbVal;
+        onUpdateGlyph(glyph.id, {
+          leftSideBearing: nextLsb,
+          rightSideBearing: Math.max(-500, effectiveRightSideBearing - dx),
+        });
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [canvasMode, glyph.id, glyph.leftSideBearing, glyph.verticalOffset, effectiveRightSideBearing, onUpdateGlyph]);
 
   // Keyboard precision nudging & undo inside Illustrator outline mode
   useEffect(() => {
@@ -648,26 +686,80 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
 
   const metricsLeftBound = Math.min(
     -260,
-    Math.floor(glyph.leftSideBearing) - 100,
-    glyphFontBounds.valid ? Math.floor(glyphFontBounds.minX) - 80 : -260,
+    Math.floor(glyph.leftSideBearing) - 120,
+    glyphFontBounds.valid ? Math.floor(glyphFontBounds.minX) - 100 : -260,
     neighborPreview.leftOffsetX - 60
   );
   const metricsRightBound = Math.max(
     glyph.advanceWidth + 260,
-    glyphFontBounds.valid ? Math.ceil(glyphFontBounds.maxX) + 80 : glyph.advanceWidth + 260,
+    glyphFontBounds.valid ? Math.ceil(glyphFontBounds.maxX) + 100 : glyph.advanceWidth + 260,
     neighborPreview.rightOffsetX + (neighborPreview.visualRightGlyph?.advanceWidth ?? 0) + 60
+  );
+  const metricsTopBound = Math.min(
+    -980,
+    glyphFontBounds.valid ? Math.floor(-glyphFontBounds.maxY) - 100 : -980
+  );
+  const metricsBottomBound = Math.max(
+    340,
+    glyphFontBounds.valid ? Math.ceil(-glyphFontBounds.minY) + 100 : 340
   );
   const metricsViewMinX = metricsLeftBound;
   const metricsViewWidth = Math.max(1000, metricsRightBound - metricsLeftBound);
+  const metricsViewMinY = metricsTopBound;
+  const metricsViewHeight = Math.max(1320, metricsBottomBound - metricsTopBound);
 
   const getMetricsSvgPoint = (e: React.PointerEvent<SVGSVGElement>) =>
-    getSvgPointFromRef(metricsSvgRef.current, e, metricsViewMinX, -980, metricsViewWidth, 1320);
+    getSvgPointFromRef(
+      metricsSvgRef.current,
+      e,
+      metricsViewMinX,
+      metricsViewMinY,
+      metricsViewWidth,
+      metricsViewHeight
+    );
+
+  const startMetricsBodyDrag = (e: React.PointerEvent<SVGElement>) => {
+    const pt = getMetricsSvgPoint(e as unknown as React.PointerEvent<SVGSVGElement>);
+    if (!pt) return;
+    e.preventDefault();
+    e.stopPropagation();
+    metricsSvgRef.current?.setPointerCapture(e.pointerId);
+    activeMetricsDragRef.current = {
+      kind: 'glyphBody',
+      startSvgX: pt.x,
+      startSvgY: pt.y,
+      initLsb: Math.round(glyph.leftSideBearing),
+      initRsb: effectiveRightSideBearing,
+      initVerticalOffset: Math.round(glyph.verticalOffset),
+    };
+  };
+
+  const startMetricsWallDrag = (kind: 'leftWall' | 'rightWall', e: React.PointerEvent<SVGElement>) => {
+    const pt = getMetricsSvgPoint(e as unknown as React.PointerEvent<SVGSVGElement>);
+    if (!pt) return;
+    e.preventDefault();
+    e.stopPropagation();
+    metricsSvgRef.current?.setPointerCapture(e.pointerId);
+    if (kind === 'leftWall') {
+      activeMetricsDragRef.current = {
+        kind: 'leftWall',
+        startSvgX: pt.x,
+        initLsb: Math.round(glyph.leftSideBearing),
+      };
+    } else {
+      activeMetricsDragRef.current = {
+        kind: 'rightWall',
+        startSvgX: pt.x,
+        initRsb: effectiveRightSideBearing,
+      };
+    }
+  };
 
   const handleMetricsPointerDown = (e: React.PointerEvent<SVGSVGElement>) => {
     const pt = getMetricsSvgPoint(e);
     if (!pt) return;
 
-    const wallThreshold = Math.max(26, metricsViewWidth * 0.025);
+    const wallThreshold = Math.max(22, metricsViewWidth * 0.022);
     if (Math.abs(pt.x - 0) <= wallThreshold) {
       e.preventDefault();
       e.currentTarget.setPointerCapture(e.pointerId);
@@ -690,10 +782,10 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
       return;
     }
 
-    const bodyMinX = Math.min(0, glyphFontBounds.valid ? glyphFontBounds.minX - 24 : 0);
+    const bodyMinX = Math.min(0, glyphFontBounds.valid ? glyphFontBounds.minX - 40 : 0);
     const bodyMaxX = Math.max(
       glyph.advanceWidth,
-      glyphFontBounds.valid ? glyphFontBounds.maxX + 24 : glyph.advanceWidth
+      glyphFontBounds.valid ? glyphFontBounds.maxX + 40 : glyph.advanceWidth
     );
     if (pt.x >= bodyMinX && pt.x <= bodyMaxX) {
       e.preventDefault();
@@ -718,7 +810,7 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
     if (drag.kind === 'leftWall') {
       const dx = pt.x - drag.startSvgX;
       // Moving left wall left (negative dx) widens leftSideBearing
-      const nextLsb = Math.max(-280, Math.min(400, Math.round(drag.initLsb - dx)));
+      const nextLsb = Math.max(-500, Math.min(800, Math.round(drag.initLsb - dx)));
       onUpdateGlyph(glyph.id, {
         leftSideBearing: nextLsb,
         rightSideBearing: effectiveRightSideBearing,
@@ -729,7 +821,7 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
     if (drag.kind === 'rightWall') {
       const dx = pt.x - drag.startSvgX;
       // Moving right wall right (positive dx) widens rightSideBearing
-      const nextRsb = Math.max(-280, Math.min(400, Math.round(drag.initRsb + dx)));
+      const nextRsb = Math.max(-500, Math.min(800, Math.round(drag.initRsb + dx)));
       onUpdateGlyph(glyph.id, {
         leftSideBearing: glyph.leftSideBearing,
         rightSideBearing: nextRsb,
@@ -741,11 +833,11 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
       const dx = Math.round(pt.x - drag.startSvgX);
       const dy = Math.round(pt.y - drag.startSvgY);
       // SVG Y is negated vs Y-up font coordinates -> dragging up (negative dy) increases verticalOffset
-      const nextV = Math.max(-350, Math.min(450, drag.initVerticalOffset - dy));
+      const nextV = Math.max(-600, Math.min(700, drag.initVerticalOffset - dy));
       // Moving glyph inside its advance box preserves total width while shifting LSB <-> RSB
       const totalBearings = drag.initLsb + drag.initRsb;
-      const minLsb = Math.max(-280, totalBearings - 400);
-      const maxLsb = Math.min(400, totalBearings + 280);
+      const minLsb = Math.max(-500, totalBearings - 800);
+      const maxLsb = Math.min(800, totalBearings + 500);
       const nextLsb = Math.max(minLsb, Math.min(maxLsb, Math.round(drag.initLsb + dx)));
       const nextRsb = totalBearings - nextLsb;
       onUpdateGlyph(glyph.id, {
@@ -1436,7 +1528,7 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
                 <div className="aspect-[5/4] bg-white border border-zinc-200 rounded-xl p-3 relative shadow-xs select-none">
                   <svg
                     ref={metricsSvgRef}
-                    viewBox={`${metricsViewMinX} -980 ${metricsViewWidth} 1320`}
+                    viewBox={`${metricsViewMinX} ${metricsViewMinY} ${metricsViewWidth} ${metricsViewHeight}`}
                     onPointerDown={handleMetricsPointerDown}
                     onPointerMove={handleMetricsPointerMove}
                     onPointerUp={finishMetricsDrag}
@@ -1446,9 +1538,9 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
                     {/* Active Advance Box Highlight */}
                     <rect
                       x={0}
-                      y={-940}
+                      y={metricsViewMinY + 40}
                       width={glyph.advanceWidth}
-                      height={1230}
+                      height={metricsViewHeight - 90}
                       fill="rgba(37, 99, 235, 0.035)"
                       pointerEvents="none"
                     />
@@ -1544,8 +1636,12 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
                       </g>
                     )}
 
-                    {/* Active Glyph (Draggable body: horizontal placement & vertical alignment) */}
-                    <g transform="scale(1, -1)" className="cursor-move">
+                    {/* Active Glyph (Draggable body: direct hit target so crossing x=0/advanceWidth never blocks moving) */}
+                    <g
+                      transform="scale(1, -1)"
+                      className="cursor-move"
+                      onPointerDown={startMetricsBodyDrag}
+                    >
                       <path
                         d={glyph.fontPathD}
                         fill="rgba(9, 9, 11, 0.9)"
@@ -1556,12 +1652,29 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
                     </g>
 
                     {/* Left Margin Boundary Wall (Draggable LSB) */}
-                    <g className="cursor-ew-resize">
-                      <line x1={0} y1={-940} x2={0} y2={290} stroke="#2563EB" strokeWidth={5} />
+                    <g
+                      className="cursor-ew-resize"
+                      onPointerDown={(e) => startMetricsWallDrag('leftWall', e)}
+                    >
+                      <rect
+                        x={-20}
+                        y={metricsViewMinY + 40}
+                        width={40}
+                        height={metricsViewHeight - 90}
+                        fill="transparent"
+                      />
+                      <line
+                        x1={0}
+                        y1={metricsViewMinY + 40}
+                        x2={0}
+                        y2={metricsViewMinY + metricsViewHeight - 50}
+                        stroke="#2563EB"
+                        strokeWidth={5}
+                      />
                       <rect x={-16} y={-440} width={32} height={90} rx={8} fill="#2563EB" />
                       <text
                         x={0}
-                        y={-950}
+                        y={metricsViewMinY + 30}
                         textAnchor="middle"
                         fontSize="26"
                         fontWeight="bold"
@@ -1572,12 +1685,22 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
                     </g>
 
                     {/* Right Margin Boundary Wall (Draggable RSB / AdvanceWidth) */}
-                    <g className="cursor-ew-resize">
+                    <g
+                      className="cursor-ew-resize"
+                      onPointerDown={(e) => startMetricsWallDrag('rightWall', e)}
+                    >
+                      <rect
+                        x={glyph.advanceWidth - 20}
+                        y={metricsViewMinY + 40}
+                        width={40}
+                        height={metricsViewHeight - 90}
+                        fill="transparent"
+                      />
                       <line
                         x1={glyph.advanceWidth}
-                        y1={-940}
+                        y1={metricsViewMinY + 40}
                         x2={glyph.advanceWidth}
-                        y2={290}
+                        y2={metricsViewMinY + metricsViewHeight - 50}
                         stroke="#2563EB"
                         strokeWidth={5}
                       />
@@ -1591,7 +1714,7 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
                       />
                       <text
                         x={glyph.advanceWidth}
-                        y={-950}
+                        y={metricsViewMinY + 30}
                         textAnchor="middle"
                         fontSize="26"
                         fontWeight="bold"
@@ -1854,6 +1977,111 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
                 </button>
               </div>
 
+              {/* Full 4-Way Directional Position Pad */}
+              <div className="border border-zinc-200 rounded-lg p-2.5 bg-zinc-50/70 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-medium text-zinc-800">
+                    הזזה חופשית (למעלה / למטה / ימין / שמאל)
+                  </span>
+                  <div className="flex items-center gap-0.5 bg-zinc-200/70 p-0.5 rounded-md">
+                    {[1, 10, 30].map((s) => (
+                      <button
+                        key={s}
+                        type="button"
+                        onClick={() => setMetricsNudgeStep(s)}
+                        className={`px-1.5 py-0.5 text-[10px] font-mono rounded transition-colors ${
+                          metricsNudgeStep === s
+                            ? 'bg-white text-zinc-900 shadow-2xs font-semibold'
+                            : 'text-zinc-600 hover:text-zinc-900'
+                        }`}
+                      >
+                        {s}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-3 gap-1.5 max-w-[180px] mx-auto" dir="ltr">
+                  <div />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onUpdateGlyph(glyph.id, {
+                        verticalOffset: Math.min(700, Math.round(glyph.verticalOffset) + metricsNudgeStep),
+                      });
+                      setCanvasMode('metrics');
+                    }}
+                    title="הזז למעלה"
+                    className="py-1.5 rounded border border-zinc-300 bg-white hover:bg-blue-50 hover:border-[#2563EB] text-zinc-800 flex items-center justify-center transition-colors"
+                  >
+                    <ArrowUp className="w-3.5 h-3.5" />
+                  </button>
+                  <div />
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const lsbVal = Math.round(glyph.leftSideBearing);
+                      const nextLsb = Math.max(-500, lsbVal - metricsNudgeStep);
+                      const dx = nextLsb - lsbVal;
+                      onUpdateGlyph(glyph.id, {
+                        leftSideBearing: nextLsb,
+                        rightSideBearing: Math.min(800, effectiveRightSideBearing - dx),
+                      });
+                      setCanvasMode('metrics');
+                    }}
+                    title="הזז שמאלה"
+                    className="py-1.5 rounded border border-zinc-300 bg-white hover:bg-blue-50 hover:border-[#2563EB] text-zinc-800 flex items-center justify-center transition-colors"
+                  >
+                    <ArrowLeft className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onUpdateGlyph(glyph.id, { verticalOffset: 0 });
+                      setCanvasMode('metrics');
+                    }}
+                    title="אפס גובה בשורה"
+                    className="py-1.5 rounded border border-zinc-200 bg-zinc-100 hover:bg-zinc-200 text-zinc-700 flex items-center justify-center transition-colors"
+                  >
+                    <RotateCcw className="w-3 h-3" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const lsbVal = Math.round(glyph.leftSideBearing);
+                      const nextLsb = Math.min(800, lsbVal + metricsNudgeStep);
+                      const dx = nextLsb - lsbVal;
+                      onUpdateGlyph(glyph.id, {
+                        leftSideBearing: nextLsb,
+                        rightSideBearing: Math.max(-500, effectiveRightSideBearing - dx),
+                      });
+                      setCanvasMode('metrics');
+                    }}
+                    title="הזז ימינה"
+                    className="py-1.5 rounded border border-zinc-300 bg-white hover:bg-blue-50 hover:border-[#2563EB] text-zinc-800 flex items-center justify-center transition-colors"
+                  >
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </button>
+
+                  <div />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onUpdateGlyph(glyph.id, {
+                        verticalOffset: Math.max(-600, Math.round(glyph.verticalOffset) - metricsNudgeStep),
+                      });
+                      setCanvasMode('metrics');
+                    }}
+                    title="הזז למטה"
+                    className="py-1.5 rounded border border-zinc-300 bg-white hover:bg-blue-50 hover:border-[#2563EB] text-zinc-800 flex items-center justify-center transition-colors"
+                  >
+                    <ArrowDown className="w-3.5 h-3.5" />
+                  </button>
+                  <div />
+                </div>
+              </div>
+
               {/* Independent Right & Left Sidebearings */}
               <div className="space-y-2 border border-zinc-200 rounded-lg p-2.5 bg-zinc-50/70">
                 <div className="space-y-1">
@@ -1864,7 +2092,7 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
                         type="button"
                         onClick={() => {
                           onUpdateGlyph(glyph.id, {
-                            rightSideBearing: Math.max(-280, effectiveRightSideBearing - 5),
+                            rightSideBearing: Math.max(-500, effectiveRightSideBearing - 5),
                           });
                           setCanvasMode('metrics');
                         }}
@@ -1874,15 +2102,15 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
                       </button>
                       <input
                         type="number"
-                        min={-280}
-                        max={400}
+                        min={-500}
+                        max={800}
                         step={5}
                         value={effectiveRightSideBearing}
                         onChange={(e) => {
                           const n = Number(e.target.value);
                           if (!Number.isFinite(n)) return;
                           onUpdateGlyph(glyph.id, {
-                            rightSideBearing: Math.max(-280, Math.min(400, Math.round(n))),
+                            rightSideBearing: Math.max(-500, Math.min(800, Math.round(n))),
                           });
                           setCanvasMode('metrics');
                         }}
@@ -1894,7 +2122,7 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
                         type="button"
                         onClick={() => {
                           onUpdateGlyph(glyph.id, {
-                            rightSideBearing: Math.min(400, effectiveRightSideBearing + 5),
+                            rightSideBearing: Math.min(800, effectiveRightSideBearing + 5),
                           });
                           setCanvasMode('metrics');
                         }}
@@ -1906,10 +2134,10 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
                   </div>
                   <input
                     type="range"
-                    min={-280}
-                    max={400}
+                    min={-500}
+                    max={800}
                     step={2}
-                    value={Math.max(-280, Math.min(400, effectiveRightSideBearing))}
+                    value={Math.max(-500, Math.min(800, effectiveRightSideBearing))}
                     onChange={(e) => {
                       onUpdateGlyph(glyph.id, { rightSideBearing: Number(e.target.value) });
                       setCanvasMode('metrics');
@@ -1926,7 +2154,7 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
                         type="button"
                         onClick={() => {
                           onUpdateGlyph(glyph.id, {
-                            leftSideBearing: Math.max(-280, Math.round(glyph.leftSideBearing) - 5),
+                            leftSideBearing: Math.max(-500, Math.round(glyph.leftSideBearing) - 5),
                           });
                           setCanvasMode('metrics');
                         }}
@@ -1936,15 +2164,15 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
                       </button>
                       <input
                         type="number"
-                        min={-280}
-                        max={400}
+                        min={-500}
+                        max={800}
                         step={5}
                         value={Math.round(glyph.leftSideBearing)}
                         onChange={(e) => {
                           const n = Number(e.target.value);
                           if (!Number.isFinite(n)) return;
                           onUpdateGlyph(glyph.id, {
-                            leftSideBearing: Math.max(-280, Math.min(400, Math.round(n))),
+                            leftSideBearing: Math.max(-500, Math.min(800, Math.round(n))),
                           });
                           setCanvasMode('metrics');
                         }}
@@ -1956,7 +2184,7 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
                         type="button"
                         onClick={() => {
                           onUpdateGlyph(glyph.id, {
-                            leftSideBearing: Math.min(400, Math.round(glyph.leftSideBearing) + 5),
+                            leftSideBearing: Math.min(800, Math.round(glyph.leftSideBearing) + 5),
                           });
                           setCanvasMode('metrics');
                         }}
@@ -1968,10 +2196,10 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
                   </div>
                   <input
                     type="range"
-                    min={-280}
-                    max={400}
+                    min={-500}
+                    max={800}
                     step={2}
-                    value={Math.max(-280, Math.min(400, Math.round(glyph.leftSideBearing)))}
+                    value={Math.max(-500, Math.min(800, Math.round(glyph.leftSideBearing)))}
                     onChange={(e) => {
                       onUpdateGlyph(glyph.id, { leftSideBearing: Number(e.target.value) });
                       setCanvasMode('metrics');
@@ -2040,27 +2268,41 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
                 />
               </div>
 
-              <label className="block space-y-1">
-                <div className="flex justify-between text-xs">
+              <div className="space-y-1">
+                <div className="flex items-center justify-between text-xs gap-1">
                   <span className="text-zinc-600">היסט אנכי בשורה (גובה)</span>
-                  <span className="font-mono tabular-nums text-zinc-500" dir="ltr">
-                    {glyph.verticalOffset >= 0 ? `+${glyph.verticalOffset}` : glyph.verticalOffset}{' '}
-                    UPM
-                  </span>
+                  <input
+                    type="number"
+                    min={-600}
+                    max={700}
+                    step={5}
+                    value={Math.round(glyph.verticalOffset)}
+                    onChange={(e) => {
+                      const n = Number(e.target.value);
+                      if (!Number.isFinite(n)) return;
+                      onUpdateGlyph(glyph.id, {
+                        verticalOffset: Math.max(-600, Math.min(700, Math.round(n))),
+                      });
+                      if (canvasMode === 'outlines') setCanvasMode('metrics');
+                    }}
+                    dir="ltr"
+                    className="w-16 px-1 py-0.5 rounded border border-zinc-200 bg-white text-center font-mono tabular-nums text-xs text-zinc-900 focus:outline-none focus:border-[#2563EB]"
+                    aria-label="היסט אנכי בשורה"
+                  />
                 </div>
                 <input
                   type="range"
-                  min={-350}
-                  max={450}
+                  min={-600}
+                  max={700}
                   step={5}
-                  value={glyph.verticalOffset}
+                  value={Math.max(-600, Math.min(700, Math.round(glyph.verticalOffset)))}
                   onChange={(e) => {
                     onUpdateGlyph(glyph.id, { verticalOffset: Number(e.target.value) });
                     if (canvasMode === 'outlines') setCanvasMode('metrics');
                   }}
                   className="w-full accent-[#2563EB]"
                 />
-              </label>
+              </div>
             </div>
 
             <hr className="border-zinc-200" />
@@ -2246,8 +2488,8 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
                     </div>
                     <input
                       type="range"
-                      min={140}
-                      max={1400}
+                      min={40}
+                      max={1500}
                       step={10}
                       value={glyph.advanceWidth}
                       onChange={(e) =>

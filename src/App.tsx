@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
-import { Check, FolderOpen, LogIn, Save, X } from 'lucide-react';
+import { Check, Download, FolderOpen, LogIn, RefreshCw, Save, X } from 'lucide-react';
 import { auth, googleProvider } from './firebase';
 import {
   deleteProjectFromCloud,
@@ -39,6 +39,7 @@ import {
   measureOpticalPairGap,
   optimizeOpticalSidebearings,
 } from './lib/autoKerning';
+import { recognizeGlyphsLocally } from './lib/localGlyphClassifier';
 import { generateBlurrySampleSpecimen } from './lib/sampleGenerator';
 import { loadCompiledFontIntoDocument, requestCompileFont } from './lib/fontExporter';
 import { StageUploadAndClean } from './components/StageUploadAndClean';
@@ -48,6 +49,8 @@ import { StageLiveTester } from './components/StageLiveTester';
 import { StageExportFormats } from './components/StageExportFormats';
 import { GlyphContourEditor } from './components/GlyphContourEditor';
 import { ProjectsModal } from './components/ProjectsModal';
+import { GitHubUpdaterModal } from './components/GitHubUpdaterModal';
+import type { DesktopUpdaterState } from './types/desktop';
 import type {
   BoundingBox,
   CompileFontResponse,
@@ -63,6 +66,41 @@ type StudioTab = 'upload' | 'glyphs' | 'kerning' | 'preview' | 'export';
 
 const DEFAULT_HEBREW_FALLBACK = 'אבגדהוזחטיכלמנסעפצקרשת';
 const DEFAULT_LATIN_FALLBACK = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+
+function findBestMatchingPrevGlyph(
+  bbox: BoundingBox,
+  prevGlyphs: ExtractedGlyph[],
+  usedIds: Set<string>
+): ExtractedGlyph | null {
+  let best: ExtractedGlyph | null = null;
+  let bestScore = 0;
+  const cx = bbox.x + bbox.width * 0.5;
+  const cy = bbox.y + bbox.height * 0.5;
+  const areaA = Math.max(1, bbox.width * bbox.height);
+
+  for (const pg of prevGlyphs) {
+    if (usedIds.has(pg.id)) continue;
+    const pb = pg.bbox;
+    const xOverlap = Math.max(0, Math.min(bbox.x + bbox.width, pb.x + pb.width) - Math.max(bbox.x, pb.x));
+    const yOverlap = Math.max(0, Math.min(bbox.y + bbox.height, pb.y + pb.height) - Math.max(bbox.y, pb.y));
+    const inter = xOverlap * yOverlap;
+    const union = Math.max(1, areaA + pb.width * pb.height - inter);
+    const iou = inter / union;
+
+    const pcx = pb.x + pb.width * 0.5;
+    const pcy = pb.y + pb.height * 0.5;
+    const dist = Math.hypot(cx - pcx, cy - pcy);
+    const maxDim = Math.max(bbox.width, bbox.height, pb.width, pb.height, 16);
+    const proxScore = Math.max(0, 1 - dist / (maxDim * 0.9));
+    const score = iou * 0.7 + proxScore * 0.3;
+
+    if ((iou >= 0.3 || dist <= maxDim * 0.42) && score > bestScore) {
+      bestScore = score;
+      best = pg;
+    }
+  }
+  return best;
+}
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<StudioTab>('upload');
@@ -105,6 +143,8 @@ export default function App() {
   const [loadingProjectId, setLoadingProjectId] = useState<string | null>(null);
   const [projectError, setProjectError] = useState<string | null>(null);
   const [projectNotice, setProjectNotice] = useState<string | null>(null);
+  const [isUpdaterModalOpen, setIsUpdaterModalOpen] = useState(false);
+  const [desktopUpdater, setDesktopUpdater] = useState<DesktopUpdaterState | null>(null);
 
   const assignedCharsRef = useRef<string[]>([]);
   const verticalOffsetsRef = useRef<Record<number, number>>({});
@@ -114,6 +154,182 @@ export default function App() {
   const skipNextPipelineRef = useRef(false);
   const previewCounterRef = useRef(0);
   const originalUpscaledImgRef = useRef<HTMLImageElement | null>(null);
+  const glyphsRef = useRef<ExtractedGlyph[]>([]);
+  const pendingAutoRecognizeRef = useRef(false);
+  const recognizeSeqRef = useRef(0);
+
+  useEffect(() => {
+    glyphsRef.current = glyphs;
+  }, [glyphs]);
+
+  useEffect(() => {
+    const bridge = window.glyphCraftDesktop;
+    if (!bridge) return;
+    let active = true;
+    void bridge
+      .getUpdaterState()
+      .then((st) => {
+        if (active) setDesktopUpdater(st);
+      })
+      .catch(() => undefined);
+    const unsubscribe = bridge.onUpdaterState((st) => {
+      setDesktopUpdater(st);
+    });
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, []);
+
+  const applyHitsToGlyphList = useCallback(
+    (
+      list: ExtractedGlyph[],
+      hitById: Map<string, { char: string; confidence: string }>,
+      options?: { forceAll?: boolean; targetIds?: Set<string> }
+    ): ExtractedGlyph[] => {
+      const next = list.map((g, idx) => {
+        const eligible =
+          options?.forceAll || !g.manuallyLabeled || Boolean(options?.targetIds?.has(g.id));
+        if (!eligible) return g;
+        const hit = hitById.get(g.id) ?? hitById.get(String(idx));
+        if (!hit || !hit.char || hit.char === '?') return g;
+        assignedCharsRef.current[idx] = hit.char;
+        const cp = hit.char.codePointAt(0) ?? g.unicode;
+        return {
+          ...g,
+          char: hit.char,
+          unicode: cp,
+          name: `uni${cp.toString(16).toUpperCase().padStart(4, '0')}`,
+          aiConfidence: hit.confidence || g.aiConfidence,
+          manuallyLabeled: false,
+        };
+      });
+      return next;
+    },
+    []
+  );
+
+  const runSmartAutoRecognition = useCallback(
+    async (
+      sourceGlyphs: ExtractedGlyph[],
+      procRaster: ProcessedRaster | null,
+      dir: 'rtl' | 'ltr',
+      options?: { forceAll?: boolean; targetIds?: Set<string>; silent?: boolean }
+    ) => {
+      if (sourceGlyphs.length === 0) return;
+      const eligibleIds = new Set<string>();
+      for (const g of sourceGlyphs) {
+        if (options?.forceAll || !g.manuallyLabeled || options?.targetIds?.has(g.id)) {
+          eligibleIds.add(g.id);
+        }
+      }
+      if (eligibleIds.size === 0) return;
+
+      // 1. Instant local shape-based classification so letters immediately match their visual shapes even offline
+      const localHits = recognizeGlyphsLocally(
+        sourceGlyphs,
+        dir,
+        options?.forceAll ? undefined : eligibleIds
+      );
+      const localMap = new Map<string, { char: string; confidence: string }>();
+      for (const h of localHits) {
+        localMap.set(h.id, { char: h.char, confidence: h.confidence });
+      }
+      const locallyUpdated = applyHitsToGlyphList(sourceGlyphs, localMap, {
+        forceAll: options?.forceAll,
+        targetIds: eligibleIds,
+      });
+      setGlyphs(locallyUpdated);
+      setKerningPairs(
+        generateAutomaticKerningPairs(locallyUpdated, {
+          direction: dir,
+          targetOpticalGap,
+        })
+      );
+      setCompiled(null);
+
+      if (!procRaster) {
+        if (!options?.silent) {
+          setAiMessage(`זוהו והותאמו ${localMap.size} תווים לפי צורת האות.`);
+        }
+        return;
+      }
+
+      // 2. Refine with Gemini Vision when available (fails gracefully offline / without API key)
+      const seq = ++recognizeSeqRef.current;
+      if (!options?.silent) {
+        setIsRecognizingAi(true);
+        setAiMessage(null);
+      }
+      try {
+        const currentBoxes = locallyUpdated.map((g) => g.bbox);
+        const annotatedUrl = await renderAnnotatedSpecimen(
+          procRaster.cleanedDataUrl,
+          procRaster.width,
+          procRaster.height,
+          currentBoxes
+        );
+        const expectedIds = currentBoxes.map((_, i) => String(i));
+        const res = await fetch('/api/recognize-glyphs', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            imageBase64: annotatedUrl,
+            mimeType: 'image/png',
+            expectedIds,
+            hintLanguage: dir === 'rtl' ? 'Hebrew (and Latin/digits if present)' : 'English/Latin',
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          throw new Error(data.error || 'local-fallback');
+        }
+        if (recognizeSeqRef.current !== seq) return;
+
+        const aiMap = new Map<string, { char: string; confidence: string }>();
+        for (const item of data.labels || []) {
+          if (item && item.id != null && item.char) {
+            const ch = String(item.char).trim().slice(0, 2);
+            if (ch && ch !== '?') {
+              aiMap.set(String(item.id), {
+                char: ch,
+                confidence: item.confidence || 'high',
+              });
+            }
+          }
+        }
+
+        if (aiMap.size > 0) {
+          setGlyphs((prev) => {
+            const refined = applyHitsToGlyphList(prev, aiMap, {
+              forceAll: options?.forceAll,
+              targetIds: eligibleIds,
+            });
+            setKerningPairs(
+              generateAutomaticKerningPairs(refined, {
+                direction: dir,
+                targetOpticalGap,
+              })
+            );
+            return refined;
+          });
+          setCompiled(null);
+          if (!options?.silent) {
+            setAiMessage(`זוהו והוקצו ${aiMap.size} תווים באופן אוטומטי.`);
+          }
+        }
+      } catch {
+        if (!options?.silent && recognizeSeqRef.current === seq) {
+          setAiMessage(`זוהו והוקצו ${localMap.size} תווים אוטומטית לפי צורה.`);
+        }
+      } finally {
+        if (!options?.silent && recognizeSeqRef.current === seq) {
+          setIsRecognizingAi(false);
+        }
+      }
+    },
+    [applyHitsToGlyphList, targetOpticalGap]
+  );
 
   const runPipeline = useCallback(
     async (
@@ -137,14 +353,36 @@ export default function App() {
         });
 
         const fallbackPool = dir === 'rtl' ? DEFAULT_HEBREW_FALLBACK : DEFAULT_LATIN_FALLBACK;
+        const shouldAutoRecognize = pendingAutoRecognizeRef.current;
+        pendingAutoRecognizeRef.current = false;
+
+        const prevGlyphs = glyphsRef.current;
+        const usedPrevIds = new Set<string>();
+        const nextChars: string[] = [];
+        const nextOffsets: Record<number, number> = {};
+        const nextScales: Record<number, number> = {};
+        const nextLsb: Record<number, number> = {};
+        const nextRsb: Record<number, number> = {};
 
         const vectorized = segments.map((seg, idx) => {
+          const matchedPrev = !shouldAutoRecognize
+            ? findBestMatchingPrevGlyph(seg.bbox, prevGlyphs, usedPrevIds)
+            : null;
+          if (matchedPrev) usedPrevIds.add(matchedPrev.id);
+
           const assigned =
+            matchedPrev?.char ||
             assignedCharsRef.current[idx] ||
             fallbackPool[idx % fallbackPool.length] ||
             String.fromCharCode(65 + (idx % 26));
-          const savedOffset = verticalOffsetsRef.current[idx] ?? 0;
-          const savedScale = scalePercentsRef.current[idx] ?? 100;
+          const savedOffset = matchedPrev?.verticalOffset ?? verticalOffsetsRef.current[idx] ?? 0;
+          const savedScale = matchedPrev?.scalePercent ?? scalePercentsRef.current[idx] ?? 100;
+          const activeSmooth = matchedPrev?.customSmooth ?? smoothCfg;
+
+          nextChars[idx] = assigned;
+          if (savedOffset !== 0) nextOffsets[idx] = savedOffset;
+          if (savedScale !== 100) nextScales[idx] = savedScale;
+
           const baseGlyph = vectorizeGlyphFromBinary(
             proc.binary,
             proc.width,
@@ -154,31 +392,51 @@ export default function App() {
             seg.rowCapHeight,
             idx,
             assigned,
-            smoothCfg,
+            activeSmooth,
             origImg,
             savedOffset,
             savedScale
           );
-          const savedLsb = leftBearingsRef.current[idx];
-          const savedRsb = rightBearingsRef.current[idx];
+
+          const savedLsb = matchedPrev ? matchedPrev.leftSideBearing : leftBearingsRef.current[idx];
+          const savedRsb = matchedPrev ? matchedPrev.rightSideBearing : rightBearingsRef.current[idx];
+
+          let finalGlyph: ExtractedGlyph = {
+            ...baseGlyph,
+            enabled: matchedPrev ? matchedPrev.enabled : baseGlyph.enabled,
+            customSmooth: matchedPrev?.customSmooth,
+            manuallyLabeled: matchedPrev?.manuallyLabeled,
+            aiConfidence: matchedPrev?.aiConfidence,
+          };
+
           if (savedLsb !== undefined || savedRsb !== undefined) {
-            const nextLsb = savedLsb ?? baseGlyph.leftSideBearing;
-            const nextRsb = savedRsb ?? baseGlyph.rightSideBearing;
+            const nextLsbVal = savedLsb ?? finalGlyph.leftSideBearing;
+            const nextRsbVal = savedRsb ?? finalGlyph.rightSideBearing;
             const updated: ExtractedGlyph = {
-              ...baseGlyph,
-              leftSideBearing: nextLsb,
-              rightSideBearing: nextRsb,
+              ...finalGlyph,
+              leftSideBearing: nextLsbVal,
+              rightSideBearing: nextRsbVal,
             };
-            const rebuilt = rebuildFontPathD(updated, smoothCfg);
-            return {
+            const rebuilt = rebuildFontPathD(updated, activeSmooth);
+            finalGlyph = {
               ...updated,
               fontPathD: rebuilt.fontPathD,
               advanceWidth: rebuilt.advanceWidth,
               rightSideBearing: rebuilt.resolvedRightSideBearing,
             };
+            nextLsb[idx] = finalGlyph.leftSideBearing;
+            if (typeof finalGlyph.rightSideBearing === 'number') {
+              nextRsb[idx] = finalGlyph.rightSideBearing;
+            }
           }
-          return baseGlyph;
+          return finalGlyph;
         });
+
+        assignedCharsRef.current = nextChars;
+        verticalOffsetsRef.current = nextOffsets;
+        scalePercentsRef.current = nextScales;
+        leftBearingsRef.current = nextLsb;
+        rightBearingsRef.current = nextRsb;
 
         setProcessed(proc);
         setBoxes(segments.map((s) => s.bbox));
@@ -190,13 +448,17 @@ export default function App() {
           })
         );
         setCompiled(null);
+
+        if (shouldAutoRecognize && vectorized.length > 0 && !isSingle) {
+          void runSmartAutoRecognition(vectorized, proc, dir, { silent: false });
+        }
       } catch (err) {
         setProcessError(err instanceof Error ? err.message : 'שגיאה בעיבוד התמונה');
       } finally {
         setIsProcessing(false);
       }
     },
-    []
+    [runSmartAutoRecognition]
   );
 
   useEffect(() => {
@@ -421,6 +683,8 @@ export default function App() {
         scalePercentsRef.current = {};
         leftBearingsRef.current = {};
         rightBearingsRef.current = {};
+        glyphsRef.current = [];
+        pendingAutoRecognizeRef.current = true;
         setCurrentProjectId(null);
         setCurrentProjectName(file.name.replace(/\.[^.]+$/, '') || 'פרויקט פונט חדש');
         setProjectNotice(null);
@@ -441,6 +705,8 @@ export default function App() {
     scalePercentsRef.current = {};
     leftBearingsRef.current = {};
     rightBearingsRef.current = {};
+    glyphsRef.current = [];
+    pendingAutoRecognizeRef.current = false;
     setCurrentProjectId(null);
     setCurrentProjectName(mode === 'hebrew' ? 'HadarCraft Sans' : 'FormaCraft Serif');
     setProjectNotice(null);
@@ -487,71 +753,10 @@ export default function App() {
   };
 
   const handleRunAiRecognize = async () => {
-    if (!processed || boxes.length === 0) return;
-    setIsRecognizingAi(true);
-    setAiMessage(null);
-    try {
-      const annotatedUrl = await renderAnnotatedSpecimen(
-        processed.cleanedDataUrl,
-        processed.width,
-        processed.height,
-        boxes
-      );
-      const expectedIds = boxes.map((_, i) => String(i));
-      const res = await fetch('/api/recognize-glyphs', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          imageBase64: annotatedUrl,
-          mimeType: 'image/png',
-          expectedIds,
-          hintLanguage: direction === 'rtl' ? 'Hebrew (and Latin/digits if present)' : 'English/Latin',
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || 'שגיאה בזיהוי אוטומטי');
-      }
-
-      const labelMap = new Map<string, { char: string; confidence: string }>();
-      for (const item of data.labels || []) {
-        if (item && item.id != null && item.char) {
-          labelMap.set(String(item.id), {
-            char: String(item.char).trim().slice(0, 2),
-            confidence: item.confidence || 'medium',
-          });
-        }
-      }
-
-      setGlyphs((prev) => {
-        const nextGlyphs = prev.map((g, idx) => {
-          const hit = labelMap.get(String(idx));
-          if (!hit || !hit.char || hit.char === '?') return g;
-          assignedCharsRef.current[idx] = hit.char;
-          const cp = hit.char.codePointAt(0) ?? g.unicode;
-          return {
-            ...g,
-            char: hit.char,
-            unicode: cp,
-            name: `uni${cp.toString(16).toUpperCase().padStart(4, '0')}`,
-            aiConfidence: hit.confidence,
-          };
-        });
-        setKerningPairs(
-          generateAutomaticKerningPairs(nextGlyphs, {
-            direction,
-            targetOpticalGap,
-          })
-        );
-        return nextGlyphs;
-      });
-      setCompiled(null);
-      setAiMessage(`זוהו והוקצו ${labelMap.size} תווים באופן אוטומטי.`);
-    } catch (err) {
-      setAiMessage(err instanceof Error ? err.message : 'שגיאה בזיהוי התווים');
-    } finally {
-      setIsRecognizingAi(false);
-    }
+    await runSmartAutoRecognition(glyphs, processed, direction, {
+      forceAll: true,
+      silent: false,
+    });
   };
 
   const handleUpdateGlyph = (id: string, patch: Partial<ExtractedGlyph>) => {
@@ -562,6 +767,9 @@ export default function App() {
         const nextGlyph: ExtractedGlyph = { ...g, ...patch };
         if (patch.char !== undefined) {
           assignedCharsRef.current[idx] = patch.char;
+          if (patch.manuallyLabeled === undefined) {
+            nextGlyph.manuallyLabeled = true;
+          }
         }
         if (patch.verticalOffset !== undefined) {
           verticalOffsetsRef.current[idx] = patch.verticalOffset;
@@ -584,8 +792,8 @@ export default function App() {
           const b = measureSvgPathBounds(g.fontPathD);
           if (b.valid) {
             const nextRsb = Math.max(
-              -320,
-              Math.min(500, Math.round(patch.advanceWidth - b.maxX))
+              -500,
+              Math.min(800, Math.round(patch.advanceWidth - b.maxX))
             );
             nextGlyph.rightSideBearing = nextRsb;
             rightBearingsRef.current[idx] = nextRsb;
@@ -726,6 +934,7 @@ export default function App() {
         id: `glyph-${i}`,
       }));
 
+    assignedCharsRef.current = remaining.map((g) => g.char);
     setBoxes(remaining.map((g) => g.bbox));
     setGlyphs(remaining);
     setKerningPairs(
@@ -746,6 +955,10 @@ export default function App() {
       }
     }
     setCompiled(null);
+
+    if (remaining.some((g) => !g.manuallyLabeled)) {
+      void runSmartAutoRecognition(remaining, processed, direction, { silent: true });
+    }
   };
 
   const handleRemoveSmallContours = (glyphId: string) => {
@@ -880,12 +1093,18 @@ export default function App() {
     );
 
     const updatedList = [...glyphs];
-    updatedList.splice(idx, 1, firstGlyph, secondGlyph);
+    updatedList.splice(
+      idx,
+      1,
+      { ...firstGlyph, manuallyLabeled: false },
+      { ...secondGlyph, manuallyLabeled: false }
+    );
     const reindexed = updatedList.map((item, i) => ({
       ...item,
       id: `glyph-${i}`,
     }));
 
+    assignedCharsRef.current = reindexed.map((g) => g.char);
     setBoxes(reindexed.map((g) => g.bbox));
     setGlyphs(reindexed);
     setKerningPairs(
@@ -898,6 +1117,11 @@ export default function App() {
       setEditingGlyphId(`glyph-${idx}`);
     }
     setCompiled(null);
+
+    void runSmartAutoRecognition(reindexed, processed, direction, {
+      targetIds: new Set([`glyph-${idx}`, `glyph-${idx + 1}`]),
+      silent: true,
+    });
   };
 
   const handleMergeWithNext = (glyphId: string) => {
@@ -931,14 +1155,14 @@ export default function App() {
     assignedCharsRef.current = nextChars;
 
     const shiftForMerge = (rec: Record<number, number>, keepMerged?: number): Record<number, number> => {
-      const next: Record<number, number> = {};
+      const nextMap: Record<number, number> = {};
       for (const [keyStr, val] of Object.entries(rec)) {
         const k = Number(keyStr);
-        if (k < idx) next[k] = val;
-        else if (k > idx + 1) next[k - 1] = val;
+        if (k < idx) nextMap[k] = val;
+        else if (k > idx + 1) nextMap[k - 1] = val;
       }
-      if (keepMerged !== undefined) next[idx] = keepMerged;
-      return next;
+      if (keepMerged !== undefined) nextMap[idx] = keepMerged;
+      return nextMap;
     };
     verticalOffsetsRef.current = shiftForMerge(verticalOffsetsRef.current, current.verticalOffset);
     scalePercentsRef.current = shiftForMerge(scalePercentsRef.current, current.scalePercent);
@@ -946,12 +1170,13 @@ export default function App() {
     rightBearingsRef.current = shiftForMerge(rightBearingsRef.current, current.rightSideBearing);
 
     const updatedList = [...glyphs];
-    updatedList.splice(idx, 2, mergedGlyph);
+    updatedList.splice(idx, 2, { ...mergedGlyph, manuallyLabeled: false });
     const reindexed = updatedList.map((item, i) => ({
       ...item,
       id: `glyph-${i}`,
     }));
 
+    assignedCharsRef.current = reindexed.map((g) => g.char);
     setBoxes(reindexed.map((g) => g.bbox));
     setGlyphs(reindexed);
     setKerningPairs(
@@ -964,6 +1189,11 @@ export default function App() {
       setEditingGlyphId(`glyph-${idx}`);
     }
     setCompiled(null);
+
+    void runSmartAutoRecognition(reindexed, processed, direction, {
+      targetIds: new Set([`glyph-${idx}`]),
+      silent: true,
+    });
   };
 
   const handleBulkAssignSequence = (sequence: string) => {
@@ -979,6 +1209,7 @@ export default function App() {
           char: ch,
           unicode: cp,
           name: `uni${cp.toString(16).toUpperCase().padStart(4, '0')}`,
+          manuallyLabeled: true,
         };
       });
       setKerningPairs(
@@ -1282,6 +1513,38 @@ export default function App() {
                 פרויקטים שמורים{user ? ` (${savedProjects.length})` : ''}
               </span>
             </button>
+
+            <button
+              type="button"
+              onClick={() => setIsUpdaterModalOpen(true)}
+              className={`px-3 py-1.5 text-xs font-medium border rounded-lg transition-colors flex items-center gap-1.5 whitespace-nowrap ${
+                desktopUpdater?.status === 'available' || desktopUpdater?.status === 'downloaded'
+                  ? 'border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-emerald-800'
+                  : 'border-zinc-300 bg-white hover:bg-zinc-50 text-zinc-800'
+              }`}
+              title="עדכוני תוכנה אוטומטיים מ-GitHub"
+            >
+              {desktopUpdater?.status === 'available' || desktopUpdater?.status === 'downloaded' ? (
+                <Download className="w-3.5 h-3.5 text-emerald-600" />
+              ) : (
+                <RefreshCw
+                  className={`w-3.5 h-3.5 text-zinc-600 ${
+                    desktopUpdater?.status === 'checking' || desktopUpdater?.status === 'downloading'
+                      ? 'animate-spin'
+                      : ''
+                  }`}
+                />
+              )}
+              <span className="tabular-nums">
+                {desktopUpdater?.status === 'downloaded'
+                  ? `מוכן להתקנה (v${desktopUpdater.availableVersion})`
+                  : desktopUpdater?.status === 'available'
+                    ? `עדכון זמין (v${desktopUpdater.availableVersion})`
+                    : desktopUpdater?.currentVersion
+                      ? `עדכונים v${desktopUpdater.currentVersion}`
+                      : 'עדכונים (GitHub)'}
+              </span>
+            </button>
           </div>
         </section>
 
@@ -1489,6 +1752,13 @@ export default function App() {
         onLoadProject={handleLoadCloudProject}
         onRenameProject={handleRenameCloudProject}
         onDeleteProject={handleDeleteCloudProject}
+      />
+
+      <GitHubUpdaterModal
+        isOpen={isUpdaterModalOpen}
+        desktopState={desktopUpdater}
+        onDesktopStateChange={setDesktopUpdater}
+        onClose={() => setIsUpdaterModalOpen(false)}
       />
     </div>
   );

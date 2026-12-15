@@ -553,10 +553,10 @@ export function computeNormalizedFontPathD(
   const y0 = Math.max(0, bbox.y - pad);
   const x0 = Math.max(0, bbox.x - pad);
 
-  const lsb = Math.max(-320, Math.min(500, leftSideBearing));
+  const lsb = Math.max(-500, Math.min(800, leftSideBearing));
   const fallbackRsb =
     typeof rightSideBearing === 'number' && Number.isFinite(rightSideBearing)
-      ? Math.max(-320, Math.min(500, rightSideBearing))
+      ? Math.max(-500, Math.min(800, rightSideBearing))
       : Math.max(20, lsb);
 
   if (!smoothSvgPath.trim()) {

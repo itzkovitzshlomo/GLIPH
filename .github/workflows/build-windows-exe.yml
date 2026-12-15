@@ -5,6 +5,11 @@ on:
     branches: [main, master]
     tags: ['v*']
   workflow_dispatch:
+    inputs:
+      release_version:
+        description: 'Optional release version (e.g. 1.0.1) to publish a GitHub Release for auto-update'
+        required: false
+        default: ''
 
 permissions:
   contents: write
@@ -25,6 +30,43 @@ jobs:
       - name: Install dependencies
         run: npm install --legacy-peer-deps
 
+      - name: Configure GitHub auto-update metadata
+        id: release_meta
+        shell: pwsh
+        env:
+          INPUT_VERSION: ${{ github.event.inputs.release_version }}
+        run: |
+          node -e '
+            const fs = require("fs");
+            const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
+            const repoFull = process.env.GITHUB_REPOSITORY || "";
+            const [owner, repo] = repoFull.split("/");
+            if (owner && repo) {
+              pkg.repository = { type: "git", url: `https://github.com/${owner}/${repo}.git` };
+              pkg.build = pkg.build || {};
+              pkg.build.publish = [{ provider: "github", owner, repo }];
+            }
+            const ref = process.env.GITHUB_REF || "";
+            let relTag = "";
+            let cleanVer = "";
+            if (ref.startsWith("refs/tags/v")) {
+              relTag = ref.slice("refs/tags/".length);
+              cleanVer = relTag.slice(1);
+            } else if ((process.env.INPUT_VERSION || "").trim()) {
+              const raw = process.env.INPUT_VERSION.trim();
+              cleanVer = raw.replace(/^v/i, "");
+              relTag = "v" + cleanVer;
+            }
+            if (/^\d+\.\d+\.\d+/.test(cleanVer)) {
+              pkg.version = cleanVer;
+            }
+            fs.writeFileSync("package.json", JSON.stringify(pkg, null, 2) + "\n");
+            if (process.env.GITHUB_OUTPUT) {
+              fs.appendFileSync(process.env.GITHUB_OUTPUT, `should_release=${relTag ? "true" : "false"}\n`);
+              fs.appendFileSync(process.env.GITHUB_OUTPUT, `release_tag=${relTag}\n`);
+            }
+          '
+
       - name: Typecheck
         run: npm run lint
 
@@ -37,11 +79,20 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: GlyphCraft-Font-Studio-Windows-EXE
-          path: release/*.exe
+          path: |
+            release/*.exe
+            release/*.blockmap
+            release/latest.yml
           if-no-files-found: error
 
-      - name: Create GitHub Release on tag push
-        if: startsWith(github.ref, 'refs/tags/v')
+      - name: Create GitHub Release for auto-update
+        if: steps.release_meta.outputs.should_release == 'true'
         uses: softprops/action-gh-release@v2
         with:
-          files: release/*.exe
+          tag_name: ${{ steps.release_meta.outputs.release_tag }}
+          name: GlyphCraft Font Studio ${{ steps.release_meta.outputs.release_tag }}
+          generate_release_notes: true
+          files: |
+            release/*.exe
+            release/*.blockmap
+            release/latest.yml

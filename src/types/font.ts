@@ -69,6 +69,7 @@ export interface ExtractedGlyph {
   customSmooth?: VectorSmoothSettings; // per-glyph override
   enabled: boolean;
   aiConfidence?: string;
+  manuallyLabeled?: boolean;
 }
 
 export interface KerningPair {

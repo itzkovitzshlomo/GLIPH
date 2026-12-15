@@ -14,6 +14,11 @@ import {
   ChevronDown,
   ChevronLeft,
   ListChecks,
+  ArrowUp,
+  ArrowDown,
+  ArrowLeft,
+  ArrowRight,
+  RotateCcw,
 } from 'lucide-react';
 import { measureSvgPathBounds } from '../lib/vectorSmoother';
 import type { ExtractedGlyph, VectorSmoothSettings } from '../types/font';
@@ -60,6 +65,7 @@ export const StageGlyphGrid: React.FC<StageGlyphGridProps> = ({
   const [showBulkMenu, setShowBulkMenu] = useState(false);
   const [showAdvancedMetrics, setShowAdvancedMetrics] = useState(false);
   const [customSequence, setCustomSequence] = useState('');
+  const [nudgeStep, setNudgeStep] = useState<number>(15);
   const bulkMenuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -624,13 +630,16 @@ export const StageGlyphGrid: React.FC<StageGlyphGridProps> = ({
                       b && b.valid ? Math.ceil(b.maxX) + 60 : selectedGlyph.advanceWidth + 120
                     );
                     const width = Math.max(920, maxX - minX);
+                    const minY = Math.min(-940, b && b.valid ? Math.floor(-b.maxY) - 80 : -940);
+                    const maxY = Math.max(300, b && b.valid ? Math.ceil(-b.minY) + 80 : 300);
+                    const height = Math.max(1240, maxY - minY);
                     return (
-                      <svg viewBox={`${minX} -940 ${width} 1240`} className="w-full h-full">
+                      <svg viewBox={`${minX} ${minY} ${width} ${height}`} className="w-full h-full">
                         <rect
                           x={0}
-                          y={-900}
+                          y={minY + 30}
                           width={selectedGlyph.advanceWidth}
-                          height={1160}
+                          height={height - 60}
                           fill="rgba(37, 99, 235, 0.045)"
                         />
                         <line
@@ -653,18 +662,18 @@ export const StageGlyphGrid: React.FC<StageGlyphGridProps> = ({
                         />
                         <line
                           x1={0}
-                          y1={-900}
+                          y1={minY + 30}
                           x2={0}
-                          y2={260}
+                          y2={minY + height - 30}
                           stroke="#2563EB"
                           strokeWidth={6}
                           strokeDasharray="14 10"
                         />
                         <line
                           x1={selectedGlyph.advanceWidth}
-                          y1={-900}
+                          y1={minY + 30}
                           x2={selectedGlyph.advanceWidth}
-                          y2={260}
+                          y2={minY + height - 30}
                           stroke="#2563EB"
                           strokeWidth={6}
                           strokeDasharray="14 10"
@@ -816,29 +825,6 @@ export const StageGlyphGrid: React.FC<StageGlyphGridProps> = ({
                 />
               </div>
 
-              <label className="block space-y-1">
-                <div className="flex justify-between text-xs">
-                  <span className="text-zinc-700">גובה בשורה</span>
-                  <span className="font-mono tabular-nums text-zinc-500" dir="ltr">
-                    {selectedGlyph.verticalOffset >= 0
-                      ? `+${selectedGlyph.verticalOffset}`
-                      : selectedGlyph.verticalOffset}
-                  </span>
-                </div>
-                <input
-                  type="range"
-                  min={-350}
-                  max={450}
-                  step={5}
-                  value={selectedGlyph.verticalOffset}
-                  onChange={(e) => {
-                    onUpdateGlyph(selectedGlyph.id, { verticalOffset: Number(e.target.value) });
-                    setInspectorView('vector');
-                  }}
-                  className="w-full accent-[#2563EB]"
-                />
-              </label>
-
               {(() => {
                 const measured = selectedGlyph.fontPathD
                   ? measureSvgPathBounds(selectedGlyph.fontPathD)
@@ -851,25 +837,156 @@ export const StageGlyphGrid: React.FC<StageGlyphGridProps> = ({
                     ? Math.round(selectedGlyph.advanceWidth - measured.maxX)
                     : Math.round(selectedGlyph.leftSideBearing);
                 const lsbVal = Math.round(selectedGlyph.leftSideBearing);
-                const clampedRsb = Math.max(-280, Math.min(400, rsbVal));
-                const clampedLsb = Math.max(-280, Math.min(400, lsbVal));
+                const vOffsetVal = Math.round(selectedGlyph.verticalOffset);
+                const clampedRsb = Math.max(-500, Math.min(800, rsbVal));
+                const clampedLsb = Math.max(-500, Math.min(800, lsbVal));
+                const clampedV = Math.max(-600, Math.min(700, vOffsetVal));
+
+                const moveGlyph = (dx: number, dy: number) => {
+                  const patch: Partial<ExtractedGlyph> = {};
+                  if (dy !== 0) {
+                    patch.verticalOffset = Math.max(-600, Math.min(700, vOffsetVal + dy));
+                  }
+                  if (dx !== 0) {
+                    const nextLsb = Math.max(-500, Math.min(800, lsbVal + dx));
+                    const actualDx = nextLsb - lsbVal;
+                    patch.leftSideBearing = nextLsb;
+                    patch.rightSideBearing = Math.max(-500, Math.min(800, rsbVal - actualDx));
+                  }
+                  onUpdateGlyph(selectedGlyph.id, patch);
+                  setInspectorView('vector');
+                };
+
                 return (
                   <>
+                    {/* Full 4-Way Directional Position Control */}
+                    <div className="border border-zinc-200 rounded-lg p-2.5 bg-zinc-50/70 space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-medium text-zinc-800">
+                          הזזה חופשית של האות
+                        </span>
+                        <div className="flex items-center gap-0.5 bg-zinc-200/70 p-0.5 rounded-md">
+                          {[5, 15, 40].map((s) => (
+                            <button
+                              key={s}
+                              type="button"
+                              onClick={() => setNudgeStep(s)}
+                              className={`px-1.5 py-0.5 text-[10px] font-mono rounded transition-colors ${
+                                nudgeStep === s
+                                  ? 'bg-white text-zinc-900 shadow-2xs font-semibold'
+                                  : 'text-zinc-600 hover:text-zinc-900'
+                              }`}
+                            >
+                              {s}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-3 gap-1.5 max-w-[176px] mx-auto" dir="ltr">
+                        <div />
+                        <button
+                          type="button"
+                          onClick={() => moveGlyph(0, nudgeStep)}
+                          title="הזז למעלה"
+                          className="py-1.5 rounded border border-zinc-300 bg-white hover:bg-blue-50 hover:border-[#2563EB] text-zinc-800 flex items-center justify-center transition-colors"
+                        >
+                          <ArrowUp className="w-3.5 h-3.5" />
+                        </button>
+                        <div />
+
+                        <button
+                          type="button"
+                          onClick={() => moveGlyph(-nudgeStep, 0)}
+                          title="הזז שמאלה"
+                          className="py-1.5 rounded border border-zinc-300 bg-white hover:bg-blue-50 hover:border-[#2563EB] text-zinc-800 flex items-center justify-center transition-colors"
+                        >
+                          <ArrowLeft className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onUpdateGlyph(selectedGlyph.id, { verticalOffset: 0 });
+                            setInspectorView('vector');
+                          }}
+                          title="אפס גובה בשורה"
+                          className="py-1.5 rounded border border-zinc-200 bg-zinc-100 hover:bg-zinc-200 text-zinc-700 flex items-center justify-center transition-colors"
+                        >
+                          <RotateCcw className="w-3 h-3" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => moveGlyph(nudgeStep, 0)}
+                          title="הזז ימינה"
+                          className="py-1.5 rounded border border-zinc-300 bg-white hover:bg-blue-50 hover:border-[#2563EB] text-zinc-800 flex items-center justify-center transition-colors"
+                        >
+                          <ArrowRight className="w-3.5 h-3.5" />
+                        </button>
+
+                        <div />
+                        <button
+                          type="button"
+                          onClick={() => moveGlyph(0, -nudgeStep)}
+                          title="הזז למטה"
+                          className="py-1.5 rounded border border-zinc-300 bg-white hover:bg-blue-50 hover:border-[#2563EB] text-zinc-800 flex items-center justify-center transition-colors"
+                        >
+                          <ArrowDown className="w-3.5 h-3.5" />
+                        </button>
+                        <div />
+                      </div>
+                    </div>
+
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between text-xs gap-1">
+                        <span className="text-zinc-700">גובה בשורה (למעלה / למטה)</span>
+                        <input
+                          type="number"
+                          min={-600}
+                          max={700}
+                          step={5}
+                          value={vOffsetVal}
+                          onChange={(e) => {
+                            const n = Number(e.target.value);
+                            if (!Number.isFinite(n)) return;
+                            onUpdateGlyph(selectedGlyph.id, {
+                              verticalOffset: Math.max(-600, Math.min(700, Math.round(n))),
+                            });
+                            setInspectorView('vector');
+                          }}
+                          dir="ltr"
+                          className="w-16 px-1 py-0.5 text-center font-mono tabular-nums text-xs border border-zinc-200 rounded focus:outline-none focus:border-[#2563EB]"
+                          aria-label="גובה בשורה"
+                        />
+                      </div>
+                      <input
+                        type="range"
+                        min={-600}
+                        max={700}
+                        step={5}
+                        value={clampedV}
+                        onChange={(e) => {
+                          onUpdateGlyph(selectedGlyph.id, { verticalOffset: Number(e.target.value) });
+                          setInspectorView('vector');
+                        }}
+                        className="w-full accent-[#2563EB]"
+                      />
+                    </div>
+
                     <div className="grid grid-cols-2 gap-3">
                       <div className="space-y-1.5">
                         <div className="flex items-center justify-between text-xs gap-1">
                           <span className="text-zinc-700">רווח מימין</span>
                           <input
                             type="number"
-                            min={-280}
-                            max={400}
+                            min={-500}
+                            max={800}
                             step={5}
                             value={rsbVal}
                             onChange={(e) => {
                               const n = Number(e.target.value);
                               if (!Number.isFinite(n)) return;
                               onUpdateGlyph(selectedGlyph.id, {
-                                rightSideBearing: Math.max(-280, Math.min(400, Math.round(n))),
+                                rightSideBearing: Math.max(-500, Math.min(800, Math.round(n))),
                               });
                               setInspectorView('vector');
                             }}
@@ -880,8 +997,8 @@ export const StageGlyphGrid: React.FC<StageGlyphGridProps> = ({
                         </div>
                         <input
                           type="range"
-                          min={-280}
-                          max={400}
+                          min={-500}
+                          max={800}
                           step={2}
                           value={clampedRsb}
                           onChange={(e) => {
@@ -899,15 +1016,15 @@ export const StageGlyphGrid: React.FC<StageGlyphGridProps> = ({
                           <span className="text-zinc-700">רווח משמאל</span>
                           <input
                             type="number"
-                            min={-280}
-                            max={400}
+                            min={-500}
+                            max={800}
                             step={5}
                             value={lsbVal}
                             onChange={(e) => {
                               const n = Number(e.target.value);
                               if (!Number.isFinite(n)) return;
                               onUpdateGlyph(selectedGlyph.id, {
-                                leftSideBearing: Math.max(-280, Math.min(400, Math.round(n))),
+                                leftSideBearing: Math.max(-500, Math.min(800, Math.round(n))),
                               });
                               setInspectorView('vector');
                             }}
@@ -918,8 +1035,8 @@ export const StageGlyphGrid: React.FC<StageGlyphGridProps> = ({
                         </div>
                         <input
                           type="range"
-                          min={-280}
-                          max={400}
+                          min={-500}
+                          max={800}
                           step={2}
                           value={clampedLsb}
                           onChange={(e) => {

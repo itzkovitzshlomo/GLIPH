@@ -669,7 +669,7 @@ export async function loadProjectFromCloud(projectId: string): Promise<LoadedClo
       const leftSideBearing = Number(g.leftSideBearing ?? 60);
       const pathBounds = fontPathD ? measureSvgPathBounds(fontPathD) : { minX: 0, minY: 0, maxX: 0, maxY: 0, valid: false };
       const rightSideBearing = pathBounds.valid
-        ? Math.max(-120, Math.min(500, Math.round(advanceWidth - pathBounds.maxX)))
+        ? Math.max(-500, Math.min(800, Math.round(advanceWidth - pathBounds.maxX)))
         : leftSideBearing;
 
       return {
@@ -709,6 +709,7 @@ export async function loadProjectFromCloud(projectId: string): Promise<LoadedClo
           : undefined,
         enabled: Boolean(g.enabled ?? true),
         aiConfidence: typeof g.aiConfidence === 'string' ? g.aiConfidence : undefined,
+        manuallyLabeled: true,
       };
     });
 
