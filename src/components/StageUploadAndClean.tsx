@@ -10,6 +10,8 @@ import {
   Check,
   ChevronDown,
   ChevronLeft,
+  Merge,
+  Trash2,
 } from 'lucide-react';
 import type {
   BoundingBox,
@@ -49,6 +51,8 @@ interface StageUploadAndCleanProps {
   onRunAiRecognize: () => void;
   onGoToGlyphEditor: () => void;
   onSelectGlyph: (glyphId: string) => void;
+  onMergeGlyphs: (glyphIds: string[]) => void;
+  onDeleteGlyphs: (glyphIds: string[]) => void;
   onApplyErasedSourceImage: (nextDataUrl: string) => void;
   onUndoErasedSourceImage: () => void;
   onResetErasedSourceImage: () => void;
@@ -83,22 +87,136 @@ export const StageUploadAndClean: React.FC<StageUploadAndCleanProps> = ({
   onRunAiRecognize,
   onGoToGlyphEditor,
   onSelectGlyph,
+  onMergeGlyphs,
+  onDeleteGlyphs,
   onApplyErasedSourceImage,
   onUndoErasedSourceImage,
   onResetErasedSourceImage,
 }) => {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const eraserCanvasRef = useRef<HTMLCanvasElement>(null);
+  const svgRef = useRef<SVGSVGElement>(null);
   const isDrawingRef = useRef(false);
   const lastDrawPtRef = useRef<{ x: number; y: number } | null>(null);
+  const suppressNextSvgClickRef = useRef(false);
   const [viewMode, setViewMode] = useState<'vector' | 'cleaned' | 'original'>('vector');
   const [isDragging, setIsDragging] = useState(false);
   const [isEraserMode, setIsEraserMode] = useState(false);
+  const [isMergeMode, setIsMergeMode] = useState(false);
+  const [selectedGlyphIds, setSelectedGlyphIds] = useState<string[]>([]);
+  const [marqueeDrag, setMarqueeDrag] = useState<{
+    startX: number;
+    startY: number;
+    curX: number;
+    curY: number;
+    clientStartX: number;
+    clientStartY: number;
+    shiftKey: boolean;
+  } | null>(null);
   const [brushSize, setBrushSize] = useState(24);
   const [showVectorGuide, setShowVectorGuide] = useState(true);
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [canvasSize, setCanvasSize] = useState<{ w: number; h: number }>({ w: 0, h: 0 });
   const [cursorNorm, setCursorNorm] = useState<{ x: number; y: number } | null>(null);
+
+  useEffect(() => {
+    const validIds = new Set(glyphs.map((g) => g.id));
+    setSelectedGlyphIds((prev) => {
+      const filtered = prev.filter((id) => validIds.has(id));
+      return filtered.length === prev.length ? prev : filtered;
+    });
+    if (glyphs.length < 2) {
+      setIsMergeMode(false);
+    }
+  }, [glyphs]);
+
+  useEffect(() => {
+    if (!isMergeMode) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+      if (e.key === 'Escape') {
+        if (selectedGlyphIds.length > 0) {
+          setSelectedGlyphIds([]);
+        } else {
+          setIsMergeMode(false);
+        }
+      } else if (e.key === 'Enter' && selectedGlyphIds.length >= 2) {
+        e.preventDefault();
+        onMergeGlyphs(selectedGlyphIds);
+        setSelectedGlyphIds([]);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isMergeMode, selectedGlyphIds, onMergeGlyphs]);
+
+  const marqueeRect = useMemo(() => {
+    if (!marqueeDrag) return null;
+    const x = Math.min(marqueeDrag.startX, marqueeDrag.curX);
+    const y = Math.min(marqueeDrag.startY, marqueeDrag.curY);
+    const width = Math.abs(marqueeDrag.curX - marqueeDrag.startX);
+    const height = Math.abs(marqueeDrag.curY - marqueeDrag.startY);
+    if (width < 3 && height < 3) return null;
+    return { x, y, width, height };
+  }, [marqueeDrag]);
+
+  const marqueeIntersectingIds = useMemo(() => {
+    if (!marqueeRect) return new Set<string>();
+    const set = new Set<string>();
+    for (const g of glyphs) {
+      const b = g.bbox;
+      const overlaps =
+        b.x < marqueeRect.x + marqueeRect.width &&
+        b.x + b.width > marqueeRect.x &&
+        b.y < marqueeRect.y + marqueeRect.height &&
+        b.y + b.height > marqueeRect.y;
+      if (overlaps) set.add(g.id);
+    }
+    return set;
+  }, [marqueeRect, glyphs]);
+
+  const mergedPreviewBox = useMemo(() => {
+    if (!isMergeMode || selectedGlyphIds.length < 2) return null;
+    const idSet = new Set(selectedGlyphIds);
+    const selected = glyphs.filter((g) => idSet.has(g.id));
+    if (selected.length < 2) return null;
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    for (const g of selected) {
+      minX = Math.min(minX, g.bbox.x);
+      minY = Math.min(minY, g.bbox.y);
+      maxX = Math.max(maxX, g.bbox.x + g.bbox.width);
+      maxY = Math.max(maxY, g.bbox.y + g.bbox.height);
+    }
+    return {
+      x: minX,
+      y: minY,
+      width: maxX - minX,
+      height: maxY - minY,
+    };
+  }, [isMergeMode, selectedGlyphIds, glyphs]);
+
+  const getSvgPoint = (clientX: number, clientY: number) => {
+    const svg = svgRef.current;
+    if (!svg || !processed) return null;
+    const ctm = svg.getScreenCTM();
+    if (ctm) {
+      const pt = new DOMPoint(clientX, clientY).matrixTransform(ctm.inverse());
+      return {
+        x: Math.max(0, Math.min(processed.width, pt.x)),
+        y: Math.max(0, Math.min(processed.height, pt.y)),
+      };
+    }
+    const rect = svg.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return null;
+    return {
+      x: Math.max(0, Math.min(processed.width, ((clientX - rect.left) / rect.width) * processed.width)),
+      y: Math.max(0, Math.min(processed.height, ((clientY - rect.top) / rect.height) * processed.height)),
+    };
+  };
 
   const activePreset = useMemo(() => {
     if (
@@ -818,6 +936,8 @@ export const StageUploadAndClean: React.FC<StageUploadAndCleanProps> = ({
                 type="button"
                 onClick={() => {
                   setIsEraserMode(false);
+                  setIsMergeMode(false);
+                  setSelectedGlyphIds([]);
                   setViewMode('cleaned');
                 }}
                 className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
@@ -832,6 +952,8 @@ export const StageUploadAndClean: React.FC<StageUploadAndCleanProps> = ({
                 type="button"
                 onClick={() => {
                   setIsEraserMode(false);
+                  setIsMergeMode(false);
+                  setSelectedGlyphIds([]);
                   setViewMode('original');
                 }}
                 className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
@@ -844,10 +966,37 @@ export const StageUploadAndClean: React.FC<StageUploadAndCleanProps> = ({
               </button>
             </div>
 
+            {glyphs.length > 1 && (
+              <button
+                type="button"
+                onClick={() => {
+                  setIsEraserMode(false);
+                  setViewMode('vector');
+                  setIsMergeMode((v) => {
+                    if (v) setSelectedGlyphIds([]);
+                    return !v;
+                  });
+                }}
+                className={`px-3 py-1.5 text-xs font-medium rounded-lg border transition-colors flex items-center gap-1.5 whitespace-nowrap ${
+                  isMergeMode
+                    ? 'border-[#2563EB] bg-[#2563EB] text-white'
+                    : 'border-zinc-300 bg-white hover:bg-zinc-50 text-zinc-800'
+                }`}
+                title="בחר כמה חלקים של אות וחבר אותם לאות אחת"
+              >
+                <Merge className="w-3.5 h-3.5" />
+                <span>{isMergeMode ? 'חיבור חלקים פעיל' : 'חבר חלקים'}</span>
+              </button>
+            )}
+
             {sourceDataUrl && (
               <button
                 type="button"
-                onClick={() => setIsEraserMode((v) => !v)}
+                onClick={() => {
+                  setIsMergeMode(false);
+                  setSelectedGlyphIds([]);
+                  setIsEraserMode((v) => !v);
+                }}
                 className={`px-3 py-1.5 text-xs font-medium rounded-lg border transition-colors flex items-center gap-1.5 whitespace-nowrap ${
                   isEraserMode
                     ? 'border-red-600 bg-red-600 text-white'
@@ -953,12 +1102,96 @@ export const StageUploadAndClean: React.FC<StageUploadAndCleanProps> = ({
           </div>
         )}
 
-        {!isEraserMode && glyphs.length > 0 && (
-          <div className="px-5 py-2 bg-zinc-50 border-b border-zinc-200 flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-600">
-            <span>
-              לחץ על כל אות בתמונה כדי ללטש או לתקן אותה, או לחץ על &quot;המשך למיפוי ועריכה&quot;.
-            </span>
+        {!isEraserMode && glyphs.length > 0 && !isMergeMode && (
+          <div className="px-5 py-2.5 bg-zinc-50 border-b border-zinc-200 flex flex-wrap items-center justify-between gap-3 text-xs text-zinc-700">
+            <div className="flex items-center gap-2.5 flex-wrap">
+              {glyphs.length > 1 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsEraserMode(false);
+                    setViewMode('vector');
+                    setIsMergeMode(true);
+                  }}
+                  className="px-3 py-1.5 text-xs font-semibold rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 text-[#1D4ED8] transition-colors flex items-center gap-1.5 whitespace-nowrap"
+                >
+                  <Merge className="w-3.5 h-3.5" />
+                  <span>בחירה וחיבור חלקים לאות אחת</span>
+                </button>
+              )}
+              <span className="text-zinc-600">
+                {glyphs.length > 1
+                  ? 'אות התפצלה לחלקיקים? הפעל בחירה וסמן יחד את החלקים לחיבור, או לחץ על אות לעריכה.'
+                  : 'לחץ על האות בתמונה כדי ללטש או לתקן אותה, או לחץ על "המשך למיפוי ועריכה".'}
+              </span>
+            </div>
             {aiMessage && <span className="font-medium text-[#1D4ED8]">{aiMessage}</span>}
+          </div>
+        )}
+
+        {!isEraserMode && glyphs.length > 0 && isMergeMode && (
+          <div className="px-5 py-2.5 bg-blue-50/85 border-b border-blue-200 flex flex-wrap items-center justify-between gap-3 text-xs">
+            <div className="flex items-center gap-2.5 flex-wrap">
+              <span className="font-semibold text-blue-950">
+                בחר 2 חלקים או יותר מהתמונה (בלחיצה או בגרירת מסגרת סביבם):
+              </span>
+              <span className="px-2 py-0.5 rounded-md bg-white border border-blue-200 text-blue-900 font-semibold tabular-nums">
+                {selectedGlyphIds.length === 0
+                  ? 'לא נבחרו חלקים'
+                  : `נבחרו ${selectedGlyphIds.length} חלקים`}
+              </span>
+            </div>
+
+            <div className="flex items-center gap-2 flex-wrap">
+              <button
+                type="button"
+                disabled={selectedGlyphIds.length < 2}
+                onClick={() => {
+                  onMergeGlyphs(selectedGlyphIds);
+                  setSelectedGlyphIds([]);
+                }}
+                className="px-3.5 py-1.5 text-xs font-semibold bg-[#2563EB] hover:bg-[#1D4ED8] text-white rounded-lg transition-colors flex items-center gap-1.5 disabled:opacity-40 whitespace-nowrap"
+              >
+                <Merge className="w-3.5 h-3.5" />
+                <span>
+                  {selectedGlyphIds.length >= 2
+                    ? `חבר ${selectedGlyphIds.length} חלקים לאות אחת`
+                    : 'חבר לאות אחת'}
+                </span>
+              </button>
+              <button
+                type="button"
+                disabled={selectedGlyphIds.length === 0}
+                onClick={() => {
+                  onDeleteGlyphs(selectedGlyphIds);
+                  setSelectedGlyphIds([]);
+                }}
+                className="px-2.5 py-1.5 text-xs font-medium border border-red-200 bg-white hover:bg-red-50 text-red-700 rounded-lg transition-colors flex items-center gap-1 disabled:opacity-40 whitespace-nowrap"
+                title="מחק חלקיקים או לכלוך שנבחרו"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>מחק נבחרים</span>
+              </button>
+              <button
+                type="button"
+                disabled={selectedGlyphIds.length === 0}
+                onClick={() => setSelectedGlyphIds([])}
+                className="px-2.5 py-1.5 text-xs font-medium border border-blue-200 bg-white hover:bg-blue-50 text-blue-900 rounded-lg transition-colors disabled:opacity-40 whitespace-nowrap"
+              >
+                נקה בחירה
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setIsMergeMode(false);
+                  setSelectedGlyphIds([]);
+                }}
+                className="px-3 py-1.5 text-xs font-semibold bg-zinc-900 hover:bg-zinc-800 text-white rounded-lg transition-colors flex items-center gap-1 whitespace-nowrap"
+              >
+                <Check className="w-3.5 h-3.5" />
+                <span>סיום</span>
+              </button>
+            </div>
           </div>
         )}
 
@@ -1112,18 +1345,114 @@ export const StageUploadAndClean: React.FC<StageUploadAndCleanProps> = ({
               {!isEraserMode && processed && viewMode === 'vector' && (
                 <div className="w-full flex justify-center">
                   <svg
+                    ref={svgRef}
                     viewBox={`0 0 ${processed.width} ${processed.height}`}
-                    className={`max-w-full max-h-[580px] rounded-lg border border-zinc-200 ${
-                      fontMode === 'raster' ? 'raster-checker-bg' : 'bg-white'
-                    }`}
+                    onPointerDown={(e) => {
+                      if (!isMergeMode) return;
+                      if (e.button !== 0) return;
+                      const pt = getSvgPoint(e.clientX, e.clientY);
+                      if (!pt) return;
+                      setMarqueeDrag({
+                        startX: pt.x,
+                        startY: pt.y,
+                        curX: pt.x,
+                        curY: pt.y,
+                        clientStartX: e.clientX,
+                        clientStartY: e.clientY,
+                        shiftKey: e.shiftKey,
+                      });
+                    }}
+                    onPointerMove={(e) => {
+                      if (!isMergeMode || !marqueeDrag) return;
+                      const pt = getSvgPoint(e.clientX, e.clientY);
+                      if (!pt) return;
+                      const dist = Math.hypot(
+                        e.clientX - marqueeDrag.clientStartX,
+                        e.clientY - marqueeDrag.clientStartY
+                      );
+                      if (dist > 5 && svgRef.current && !svgRef.current.hasPointerCapture(e.pointerId)) {
+                        try {
+                          svgRef.current.setPointerCapture(e.pointerId);
+                        } catch {
+                          // Ignore pointer capture errors
+                        }
+                      }
+                      setMarqueeDrag((prev) =>
+                        prev
+                          ? { ...prev, curX: pt.x, curY: pt.y, shiftKey: e.shiftKey || prev.shiftKey }
+                          : null
+                      );
+                    }}
+                    onPointerUp={(e) => {
+                      if (!isMergeMode || !marqueeDrag) return;
+                      const dist = Math.hypot(
+                        e.clientX - marqueeDrag.clientStartX,
+                        e.clientY - marqueeDrag.clientStartY
+                      );
+                      if (svgRef.current?.hasPointerCapture(e.pointerId)) {
+                        try {
+                          svgRef.current.releasePointerCapture(e.pointerId);
+                        } catch {
+                          // Ignore release errors
+                        }
+                      }
+                      if (dist > 5 && marqueeIntersectingIds.size > 0) {
+                        suppressNextSvgClickRef.current = true;
+                        setTimeout(() => {
+                          suppressNextSvgClickRef.current = false;
+                        }, 0);
+                        const hitIds = Array.from(marqueeIntersectingIds);
+                        if (marqueeDrag.shiftKey || e.shiftKey) {
+                          setSelectedGlyphIds((prev) => Array.from(new Set([...prev, ...hitIds])));
+                        } else {
+                          setSelectedGlyphIds(hitIds);
+                        }
+                      } else if (dist > 5) {
+                        suppressNextSvgClickRef.current = true;
+                        setTimeout(() => {
+                          suppressNextSvgClickRef.current = false;
+                        }, 0);
+                        if (!marqueeDrag.shiftKey && !e.shiftKey) {
+                          setSelectedGlyphIds([]);
+                        }
+                      }
+                      setMarqueeDrag(null);
+                    }}
+                    onPointerCancel={() => setMarqueeDrag(null)}
+                    className={`max-w-full max-h-[580px] rounded-lg border select-none ${
+                      isMergeMode ? 'border-[#2563EB] cursor-crosshair touch-none' : 'border-zinc-200'
+                    } ${fontMode === 'raster' ? 'raster-checker-bg' : 'bg-white'}`}
                   >
                     {glyphs.map((g, idx) => {
                       const gRaster = g.glyphMode === 'raster' && Boolean(g.rasterDataUrl);
+                      const isPartSelected =
+                        isMergeMode &&
+                        (selectedGlyphIds.includes(g.id) || marqueeIntersectingIds.has(g.id));
+                      const strokeW = Math.max(1.5, processed.width / 650);
+
                       return (
                         <g
                           key={g.id}
                           transform={`translate(${Math.max(0, g.bbox.x - 4)}, ${Math.max(0, g.bbox.y - 4)})`}
-                          onClick={() => onSelectGlyph(g.id)}
+                          onClick={(e) => {
+                            if (suppressNextSvgClickRef.current) return;
+                            if (isMergeMode) {
+                              e.stopPropagation();
+                              setSelectedGlyphIds((prev) =>
+                                prev.includes(g.id)
+                                  ? prev.filter((id) => id !== g.id)
+                                  : [...prev, g.id]
+                              );
+                              return;
+                            }
+                            if (e.shiftKey && glyphs.length > 1) {
+                              e.stopPropagation();
+                              setIsMergeMode(true);
+                              setSelectedGlyphIds([g.id]);
+                              return;
+                            }
+                            onSelectGlyph(g.id);
+                          }}
                           className="cursor-pointer group"
                         >
                           <rect
@@ -1131,7 +1460,7 @@ export const StageUploadAndClean: React.FC<StageUploadAndCleanProps> = ({
                             y={0}
                             width={g.bbox.width + 8}
                             height={g.bbox.height + 8}
-                            fill="transparent"
+                            fill={isPartSelected ? 'rgba(16, 185, 129, 0.14)' : 'transparent'}
                           />
                           {gRaster && g.rasterDataUrl ? (
                             <image
@@ -1146,7 +1475,13 @@ export const StageUploadAndClean: React.FC<StageUploadAndCleanProps> = ({
                           ) : (
                             <path
                               d={g.smoothSvgPath}
-                              fill={g.enabled ? '#09090B' : '#A1A1AA'}
+                              fill={
+                                isPartSelected
+                                  ? '#065F46'
+                                  : g.enabled
+                                    ? '#09090B'
+                                    : '#A1A1AA'
+                              }
                               fillRule="evenodd"
                             />
                           )}
@@ -1156,25 +1491,54 @@ export const StageUploadAndClean: React.FC<StageUploadAndCleanProps> = ({
                             width={g.bbox.width + 4}
                             height={g.bbox.height + 4}
                             fill="none"
-                            stroke="#2563EB"
-                            strokeWidth={Math.max(1.5, processed.width / 650)}
-                            strokeDasharray="4 3"
-                            opacity={0.7}
+                            stroke={isPartSelected ? '#059669' : '#2563EB'}
+                            strokeWidth={isPartSelected ? strokeW * 1.8 : strokeW}
+                            strokeDasharray={isPartSelected ? undefined : '4 3'}
+                            opacity={isPartSelected ? 1 : 0.7}
                             className="group-hover:opacity-100"
                           />
                           <text
                             x={4}
                             y={-4}
-                            fill="#2563EB"
+                            fill={isPartSelected ? '#059669' : '#2563EB'}
                             fontSize={Math.max(14, Math.round(processed.height / 32))}
                             fontFamily="JetBrains Mono, monospace"
-                            fontWeight="600"
+                            fontWeight="700"
                           >
-                            {idx}: {g.char}
+                            {isPartSelected ? `✓ ${idx}` : `${idx}: ${g.char}`}
                           </text>
                         </g>
                       );
                     })}
+
+                    {mergedPreviewBox && (
+                      <rect
+                        x={Math.max(1, mergedPreviewBox.x - 6)}
+                        y={Math.max(1, mergedPreviewBox.y - 6)}
+                        width={mergedPreviewBox.width + 12}
+                        height={mergedPreviewBox.height + 12}
+                        fill="rgba(37, 99, 235, 0.06)"
+                        stroke="#EA580C"
+                        strokeWidth={Math.max(2, processed.width / 420)}
+                        strokeDasharray="8 5"
+                        pointerEvents="none"
+                      />
+                    )}
+
+                    {marqueeRect && (
+                      <rect
+                        x={marqueeRect.x}
+                        y={marqueeRect.y}
+                        width={marqueeRect.width}
+                        height={marqueeRect.height}
+                        fill="rgba(37, 99, 235, 0.14)"
+                        stroke="#2563EB"
+                        strokeWidth={Math.max(1.5, processed.width / 550)}
+                        strokeDasharray="6 4"
+                        pointerEvents="none"
+                      />
+                    )}
+
                     {glyphs.length === 0 && boxes.length === 0 && (
                       <text
                         x={processed.width / 2}

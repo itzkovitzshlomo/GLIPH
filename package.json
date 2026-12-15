@@ -1,7 +1,7 @@
 {
   "name": "react-example",
   "private": true,
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "GlyphCraft Font Studio - Hebrew & Latin Font Design Desktop & Web Studio",
   "author": "GlyphCraft Font Studio",
   "main": "dist-electron/main.cjs",

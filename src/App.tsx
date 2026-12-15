@@ -1299,36 +1299,32 @@ export default function App() {
     setCompiled(null);
   };
 
-  const handleDeleteGlyph = (glyphId: string) => {
-    const idx = glyphs.findIndex((g) => g.id === glyphId);
-    if (idx < 0) return;
+  const handleDeleteGlyphs = (glyphIds: string[]) => {
+    const idSet = new Set(glyphIds);
+    if (idSet.size === 0) return;
 
-    const nextChars = [...assignedCharsRef.current];
-    if (idx < nextChars.length) {
-      nextChars.splice(idx, 1);
-    }
-    assignedCharsRef.current = nextChars;
+    const remainingEntries = glyphs
+      .map((item, idx) => ({ item, idx }))
+      .filter(({ item }) => !idSet.has(item.id));
+    if (remainingEntries.length === glyphs.length) return;
 
-    const shiftIndexMap = (rec: Record<number, number>): Record<number, number> => {
+    const rebuildMap = (rec: Record<number, number>): Record<number, number> => {
       const next: Record<number, number> = {};
-      for (const [keyStr, val] of Object.entries(rec)) {
-        const k = Number(keyStr);
-        if (k < idx) next[k] = val;
-        else if (k > idx) next[k - 1] = val;
-      }
+      remainingEntries.forEach(({ idx }, newIdx) => {
+        if (rec[idx] !== undefined) next[newIdx] = rec[idx];
+      });
       return next;
     };
-    verticalOffsetsRef.current = shiftIndexMap(verticalOffsetsRef.current);
-    scalePercentsRef.current = shiftIndexMap(scalePercentsRef.current);
-    leftBearingsRef.current = shiftIndexMap(leftBearingsRef.current);
-    rightBearingsRef.current = shiftIndexMap(rightBearingsRef.current);
 
-    const remaining = glyphs
-      .filter((_, i) => i !== idx)
-      .map((item, i) => ({
-        ...item,
-        id: `glyph-${i}`,
-      }));
+    verticalOffsetsRef.current = rebuildMap(verticalOffsetsRef.current);
+    scalePercentsRef.current = rebuildMap(scalePercentsRef.current);
+    leftBearingsRef.current = rebuildMap(leftBearingsRef.current);
+    rightBearingsRef.current = rebuildMap(rightBearingsRef.current);
+
+    const remaining = remainingEntries.map(({ item }, newIdx) => ({
+      ...item,
+      id: `glyph-${newIdx}`,
+    }));
 
     assignedCharsRef.current = remaining.map((g) => g.char);
     setBoxes(remaining.map((g) => g.bbox));
@@ -1341,13 +1337,15 @@ export default function App() {
     );
 
     if (editingGlyphId) {
-      const prevEditIdx = glyphs.findIndex((g) => g.id === editingGlyphId);
       if (remaining.length === 0) {
         setEditingGlyphId(null);
-      } else if (prevEditIdx === idx) {
-        setEditingGlyphId(remaining[Math.min(idx, remaining.length - 1)].id);
-      } else if (prevEditIdx > idx) {
-        setEditingGlyphId(`glyph-${prevEditIdx - 1}`);
+      } else if (idSet.has(editingGlyphId)) {
+        const prevEditIdx = glyphs.findIndex((g) => g.id === editingGlyphId);
+        const clampedIdx = Math.min(Math.max(0, prevEditIdx), remaining.length - 1);
+        setEditingGlyphId(remaining[clampedIdx].id);
+      } else {
+        const newIdx = remainingEntries.findIndex(({ item }) => item.id === editingGlyphId);
+        setEditingGlyphId(newIdx >= 0 ? `glyph-${newIdx}` : null);
       }
     }
     setCompiled(null);
@@ -1355,6 +1353,10 @@ export default function App() {
     if (remaining.some((g) => !g.manuallyLabeled)) {
       void runSmartAutoRecognition(remaining, processed, direction, { silent: true });
     }
+  };
+
+  const handleDeleteGlyph = (glyphId: string) => {
+    handleDeleteGlyphs([glyphId]);
   };
 
   const handleRemoveSmallContours = (glyphId: string) => {
@@ -1569,19 +1571,46 @@ export default function App() {
     });
   };
 
-  const handleMergeWithNext = (glyphId: string) => {
+  const handleMergeGlyphs = (glyphIds: string[]) => {
     if (!processed) return;
-    const idx = glyphs.findIndex((g) => g.id === glyphId);
-    if (idx < 0 || idx >= glyphs.length - 1) return;
+    const idSet = new Set(glyphIds);
+    const matchedEntries = glyphs
+      .map((item, idx) => ({ item, idx }))
+      .filter(({ item }) => idSet.has(item.id));
+    if (matchedEntries.length < 2) return;
 
-    const current = glyphs[idx];
-    const next = glyphs[idx + 1];
-    const mergedBox = mergeTwoBoxes(current.bbox, next.bbox);
-    const avgBaseline = Math.round((current.rowBaselineY + next.rowBaselineY) / 2);
-    const avgCapH = Math.round((current.rowCapHeight + next.rowCapHeight) / 2);
+    const firstEntry = matchedEntries[0];
+    const insertIdx = firstEntry.idx;
+    const targets = matchedEntries.map((e) => e.item);
+    const primary = targets.find((t) => t.enabled) ?? targets[0];
+    const tallest = targets.reduce(
+      (best, cur) => (cur.bbox.height > best.bbox.height ? cur : best),
+      targets[0]
+    );
+
+    const mergedBox = targets
+      .slice(1)
+      .reduce((acc, cur) => mergeTwoBoxes(acc, cur.bbox), targets[0].bbox);
+    const avgBaseline = tallest.rowBaselineY;
+    const avgCapH = tallest.rowCapHeight;
+
+    // Mask binary pixels to the union of selected fragment boxes so neighboring non-selected letters cannot bleed into corners
+    const maskedBinary = new Uint8Array(processed.binary.length);
+    for (const t of targets) {
+      const xStart = Math.max(0, t.bbox.x);
+      const yStart = Math.max(0, t.bbox.y);
+      const xEnd = Math.min(processed.width, t.bbox.x + t.bbox.width);
+      const yEnd = Math.min(processed.height, t.bbox.y + t.bbox.height);
+      for (let y = yStart; y < yEnd; y++) {
+        const row = y * processed.width;
+        for (let x = xStart; x < xEnd; x++) {
+          maskedBinary[row + x] = processed.binary[row + x];
+        }
+      }
+    }
 
     const rasterCanvas =
-      (fontMode === 'raster' || isRasterGlyph(current))
+      fontMode === 'raster' || targets.some((t) => isRasterGlyph(t))
         ? canvasFromImageElement(originalUpscaledImgRef.current)
         : null;
 
@@ -1591,56 +1620,68 @@ export default function App() {
           bbox: mergedBox,
           rowBaselineY: avgBaseline,
           rowCapHeight: avgCapH,
-          index: idx,
-          char: current.char,
-          settings: current.customSmooth ?? smooth,
+          index: insertIdx,
+          char: primary.char,
+          settings: primary.customSmooth ?? smooth,
           removeBg: rasterRemoveBg,
           bgTolerance: rasterBgTolerance,
-          verticalOffset: current.verticalOffset,
-          scalePercent: current.scalePercent,
-          leftSideBearing: current.leftSideBearing,
-          rightSideBearing: current.rightSideBearing,
+          verticalOffset: primary.verticalOffset,
+          scalePercent: primary.scalePercent,
+          leftSideBearing: primary.leftSideBearing,
+          rightSideBearing: primary.rightSideBearing,
         })
       : {
           ...vectorizeGlyphFromBinary(
-            processed.binary,
+            maskedBinary,
             processed.width,
             processed.height,
             mergedBox,
             avgBaseline,
             avgCapH,
-            idx,
-            current.char,
-            current.customSmooth ?? smooth,
+            insertIdx,
+            primary.char,
+            primary.customSmooth ?? smooth,
             originalUpscaledImgRef.current,
-            current.verticalOffset,
-            current.scalePercent
+            primary.verticalOffset,
+            primary.scalePercent
           ),
           glyphMode: 'vector' as const,
         };
 
-    const nextChars = [...assignedCharsRef.current];
-    nextChars.splice(idx, 2, current.char);
-    assignedCharsRef.current = nextChars;
-
-    const shiftForMerge = (rec: Record<number, number>, keepMerged?: number): Record<number, number> => {
-      const nextMap: Record<number, number> = {};
-      for (const [keyStr, val] of Object.entries(rec)) {
-        const k = Number(keyStr);
-        if (k < idx) nextMap[k] = val;
-        else if (k > idx + 1) nextMap[k - 1] = val;
+    const nextEntries: Array<{ item: ExtractedGlyph; origIdx: number }> = [];
+    glyphs.forEach((item, idx) => {
+      if (idx === insertIdx) {
+        nextEntries.push({
+          item: { ...mergedGlyph, enabled: true, manuallyLabeled: false },
+          origIdx: insertIdx,
+        });
+      } else if (!idSet.has(item.id)) {
+        nextEntries.push({ item, origIdx: idx });
       }
-      if (keepMerged !== undefined) nextMap[idx] = keepMerged;
+    });
+
+    const rebuildMap = (
+      rec: Record<number, number>,
+      mergedVal?: number
+    ): Record<number, number> => {
+      const nextMap: Record<number, number> = {};
+      nextEntries.forEach(({ origIdx }, newIdx) => {
+        if (origIdx === insertIdx) {
+          if (mergedVal !== undefined) nextMap[newIdx] = mergedVal;
+        } else if (rec[origIdx] !== undefined) {
+          nextMap[newIdx] = rec[origIdx];
+        }
+      });
       return nextMap;
     };
-    verticalOffsetsRef.current = shiftForMerge(verticalOffsetsRef.current, current.verticalOffset);
-    scalePercentsRef.current = shiftForMerge(scalePercentsRef.current, current.scalePercent);
-    leftBearingsRef.current = shiftForMerge(leftBearingsRef.current, current.leftSideBearing);
-    rightBearingsRef.current = shiftForMerge(rightBearingsRef.current, current.rightSideBearing);
 
-    const updatedList = [...glyphs];
-    updatedList.splice(idx, 2, { ...mergedGlyph, manuallyLabeled: false });
-    const reindexed = updatedList.map((item, i) => ({
+    verticalOffsetsRef.current = rebuildMap(verticalOffsetsRef.current, primary.verticalOffset);
+    scalePercentsRef.current = rebuildMap(scalePercentsRef.current, primary.scalePercent);
+    leftBearingsRef.current = rebuildMap(leftBearingsRef.current, primary.leftSideBearing);
+    rightBearingsRef.current = rebuildMap(rightBearingsRef.current, primary.rightSideBearing);
+
+    const newMergedIndex = nextEntries.findIndex((e) => e.origIdx === insertIdx);
+    const reindexed = nextEntries.map(({ item }, i) => ({
       ...item,
       id: `glyph-${i}`,
     }));
@@ -1654,15 +1695,24 @@ export default function App() {
         targetOpticalGap,
       })
     );
-    if (editingGlyphId === glyphId || editingGlyphId === next.id) {
-      setEditingGlyphId(`glyph-${idx}`);
+    if (editingGlyphId && idSet.has(editingGlyphId)) {
+      setEditingGlyphId(`glyph-${newMergedIndex}`);
+    } else if (editingGlyphId) {
+      const shiftedEdit = nextEntries.findIndex((e) => e.item.id === editingGlyphId);
+      setEditingGlyphId(shiftedEdit >= 0 ? `glyph-${shiftedEdit}` : null);
     }
     setCompiled(null);
 
     void runSmartAutoRecognition(reindexed, processed, direction, {
-      targetIds: new Set([`glyph-${idx}`]),
+      targetIds: new Set([`glyph-${newMergedIndex}`]),
       silent: true,
     });
+  };
+
+  const handleMergeWithNext = (glyphId: string) => {
+    const idx = glyphs.findIndex((g) => g.id === glyphId);
+    if (idx < 0 || idx >= glyphs.length - 1) return;
+    handleMergeGlyphs([glyphId, glyphs[idx + 1].id]);
   };
 
   const handleBulkAssignSequence = (sequence: string) => {
@@ -2132,6 +2182,8 @@ export default function App() {
             onRunAiRecognize={handleRunAiRecognize}
             onGoToGlyphEditor={() => setActiveTab('glyphs')}
             onSelectGlyph={(id) => setEditingGlyphId(id)}
+            onMergeGlyphs={handleMergeGlyphs}
+            onDeleteGlyphs={handleDeleteGlyphs}
             onApplyErasedSourceImage={handleApplyErasedSourceImage}
             onUndoErasedSourceImage={handleUndoErasedSourceImage}
             onResetErasedSourceImage={handleResetErasedSourceImage}
