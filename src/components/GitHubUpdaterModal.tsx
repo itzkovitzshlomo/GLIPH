@@ -194,7 +194,7 @@ export const GitHubUpdaterModal: React.FC<GitHubUpdaterModalProps> = ({
             <div>
               <div className="text-xs text-zinc-500">גרסה מותקנת כעת</div>
               <div className="text-base font-bold text-zinc-950 font-mono tabular-nums mt-0.5">
-                v{desktopState?.currentVersion || '1.0.0'}
+                v{desktopState?.currentVersion || import.meta.env.VITE_APP_VERSION || '1.1.0'}
               </div>
             </div>
             <div className="text-left text-xs text-zinc-600">
@@ -401,9 +401,9 @@ export const GitHubUpdaterModal: React.FC<GitHubUpdaterModalProps> = ({
           )}
 
           <p className="text-[11px] text-zinc-500 leading-relaxed border-t border-zinc-200 pt-3">
-            לפרסום עדכון חדש ב-GitHub: הרץ ב-Actions את הפעולה &quot;Build Windows EXE&quot; עם מספר גרסה (למשל{' '}
-            <code className="font-mono bg-zinc-100 px-1 rounded">1.0.1</code>) או דחוף תגית{' '}
-            <code className="font-mono bg-zinc-100 px-1 rounded">v1.0.1</code>. התוכנה המותקנת ב-Windows תזהה ותתקין אותו אוטומטית.
+            בכל ייצוא או דחיפה לענף הראשי ב-GitHub, פעולת{' '}
+            <code className="font-mono bg-zinc-100 px-1 rounded">Build Windows EXE</code>{' '}
+            בונה את קובץ ההתקנה ומפרסמת אוטומטית גרסה חדשה ב-GitHub Releases (או לפי מספר גרסה שתזין ידנית). התוכנה המותקנת ב-Windows תזהה ותתקין אותה אוטומטית.
           </p>
         </div>
       </div>
