@@ -612,22 +612,31 @@ export function computeNormalizedFontPathD(
 function computeOpticalAutoBearings(
   fontPathD: string,
   baseSideBearing: number,
-  advanceWidth: number
+  advanceWidth: number,
+  targetCapHeight = 700,
+  char = ''
 ): { leftSideBearing: number; rightSideBearing: number } {
-  const safeBase = Math.max(20, Math.round(baseSideBearing));
+  const safeBase = Math.max(24, Math.round(baseSideBearing));
   if (!fontPathD.trim() || typeof document === 'undefined') {
     return { leftSideBearing: safeBase, rightSideBearing: safeBase };
   }
 
-  const SIZE = 96;
   const bounds = measureSvgPathBounds(fontPathD);
-  const xMin = bounds.valid ? Math.min(-120, Math.floor(bounds.minX) - 20) : -120;
-  const xMax = bounds.valid
-    ? Math.max(advanceWidth + 120, Math.ceil(bounds.maxX) + 20, 1200)
-    : Math.max(1200, advanceWidth + 100);
-  const X_RANGE = Math.max(400, xMax - xMin);
-  const Y_MIN = -220;
-  const Y_MAX = 860;
+  if (!bounds.valid) {
+    return { leftSideBearing: safeBase, rightSideBearing: safeBase };
+  }
+
+  const SIZE = 144;
+  // Tight dynamic X/Y bounds so tall ascenders (like ל > 860 UPM) and deep descenders are never clipped
+  const padX = Math.max(40, Math.round((bounds.maxX - bounds.minX) * 0.12));
+  const xMin = Math.floor(Math.min(bounds.minX, 0)) - padX;
+  const xMax = Math.ceil(Math.max(bounds.maxX, advanceWidth)) + padX;
+  const X_RANGE = Math.max(240, xMax - xMin);
+
+  const yMin = Math.floor(Math.min(bounds.minY, -80)) - 20;
+  const yMax = Math.ceil(Math.max(bounds.maxY, targetCapHeight + 60)) + 20;
+  const Y_RANGE = Math.max(240, yMax - yMin);
+
   const canvas = document.createElement('canvas');
   canvas.width = SIZE;
   canvas.height = SIZE;
@@ -643,8 +652,8 @@ function computeOpticalAutoBearings(
 
   ctx.save();
   ctx.translate(0, SIZE);
-  ctx.scale(SIZE / X_RANGE, -(SIZE / (Y_MAX - Y_MIN)));
-  ctx.translate(-xMin, -Y_MIN);
+  ctx.scale(SIZE / X_RANGE, -(SIZE / Y_RANGE));
+  ctx.translate(-xMin, -yMin);
   ctx.fillStyle = '#000000';
   ctx.beginPath();
   let i = 0;
@@ -688,15 +697,23 @@ function computeOpticalAutoBearings(
   ctx.restore();
 
   const data = ctx.getImageData(0, 0, SIZE, SIZE).data;
-  const leftEdges: number[] = [];
-  const rightEdges: number[] = [];
-  const slices = 32;
+  const bodyLeftEdges: number[] = [];
+  const bodyRightEdges: number[] = [];
+  const allLeftEdges: number[] = [];
+  const allRightEdges: number[] = [];
+
+  // Restrict optical overhang profiling to the core body band so tall ascenders (ל)
+  // or deep descenders (ך, ן, ף, ץ, ק) do not distort the main glyph's sidebearings.
+  const coreLowY = 0;
+  const coreHighY = Math.max(240, targetCapHeight);
+  const slices = 48;
+
   for (let s = 0; s < slices; s++) {
-    const y0 = Math.floor((s / slices) * SIZE);
-    const y1 = Math.max(y0 + 1, Math.floor(((s + 1) / slices) * SIZE));
+    const py0 = Math.floor((s / slices) * SIZE);
+    const py1 = Math.max(py0 + 1, Math.floor(((s + 1) / slices) * SIZE));
     let minPx = SIZE;
     let maxPx = -1;
-    for (let y = y0; y < y1; y++) {
+    for (let y = py0; y < py1; y++) {
       const row = y * SIZE;
       for (let x = 0; x < SIZE; x++) {
         if (data[(row + x) * 4] < 128) {
@@ -708,23 +725,46 @@ function computeOpticalAutoBearings(
     if (maxPx >= minPx) {
       const leftUpm = xMin + (minPx / SIZE) * X_RANGE;
       const rightUpm = xMin + (maxPx / SIZE) * X_RANGE;
-      leftEdges.push(leftUpm);
-      rightEdges.push(advanceWidth - rightUpm);
+      const distL = leftUpm - bounds.minX;
+      const distR = bounds.maxX - rightUpm;
+      allLeftEdges.push(distL);
+      allRightEdges.push(distR);
+
+      const midPy = (py0 + py1) * 0.5;
+      const sliceY = yMax - (midPy / SIZE) * Y_RANGE;
+      if (sliceY >= coreLowY && sliceY <= coreHighY) {
+        bodyLeftEdges.push(distL);
+        bodyRightEdges.push(distR);
+      }
     }
   }
 
-  if (leftEdges.length === 0 || rightEdges.length === 0) {
+  const useLeft = bodyLeftEdges.length >= 6 ? bodyLeftEdges : allLeftEdges;
+  const useRight = bodyRightEdges.length >= 6 ? bodyRightEdges : allRightEdges;
+
+  if (useLeft.length === 0 || useRight.length === 0) {
     return { leftSideBearing: safeBase, rightSideBearing: safeBase };
   }
 
-  leftEdges.sort((a, b) => a - b);
-  rightEdges.sort((a, b) => a - b);
-  const overhangL = Math.max(0, leftEdges[Math.floor(leftEdges.length * 0.35)] - leftEdges[0]);
-  const overhangR = Math.max(0, rightEdges[Math.floor(rightEdges.length * 0.35)] - rightEdges[0]);
+  useLeft.sort((a, b) => a - b);
+  useRight.sort((a, b) => a - b);
+  const pLeft = useLeft[Math.floor(useLeft.length * 0.25)] ?? 0;
+  const pRight = useRight[Math.floor(useRight.length * 0.25)] ?? 0;
 
-  const minBearing = Math.max(12, Math.round(safeBase * 0.35));
-  const lsb = Math.max(minBearing, Math.round(safeBase - Math.min(34, overhangL * 0.35)));
-  const rsb = Math.max(minBearing, Math.round(safeBase - Math.min(34, overhangR * 0.35)));
+  // Measure overhang strictly relative to the core body's true left/right edge
+  const overhangL = Math.max(0, pLeft - useLeft[0]);
+  const overhangR = Math.max(0, pRight - useRight[0]);
+
+  // Extra protection for ascender/curved glyphs like ל so the curved belly never jams into neighbors
+  const isLamed = char === 'ל';
+  const maxPull = isLamed ? Math.min(18, safeBase * 0.22) : Math.min(28, safeBase * 0.35);
+  const pullWeight = isLamed ? 0.14 : 0.24;
+  const minBearing = isLamed
+    ? Math.max(24, Math.round(safeBase * 0.65))
+    : Math.max(18, Math.round(safeBase * 0.45));
+
+  const lsb = Math.max(minBearing, Math.round(safeBase - Math.min(maxPull, overhangL * pullWeight)));
+  const rsb = Math.max(minBearing, Math.round(safeBase - Math.min(maxPull, overhangR * pullWeight)));
   return { leftSideBearing: lsb, rightSideBearing: rsb };
 }
 
@@ -1005,7 +1045,9 @@ export function vectorizeGlyphFromBinary(
   const optical = computeOpticalAutoBearings(
     initialNorm.fontPathD,
     baseLsb,
-    initialNorm.advanceWidth
+    initialNorm.advanceWidth,
+    settings.targetCapHeight,
+    char
   );
   const lsb = optical.leftSideBearing;
   const rsb = optical.rightSideBearing;
@@ -1768,4 +1810,266 @@ export function addAnchorPointAtPosition(
     contours: nextContours,
     inserted: { contourId: targetContour.id, anchorIndex: bestSegIdx + 1 },
   };
+}
+
+export interface ContourTransformOptions {
+  rotateDeg?: number;
+  scaleX?: number;
+  scaleY?: number;
+  flipH?: boolean;
+  flipV?: boolean;
+  translateX?: number;
+  translateY?: number;
+}
+
+/**
+ * Measures the combined bounding box center of enabled contours.
+ */
+export function measureContoursCenter(contours: GlyphContour[]): {
+  cx: number;
+  cy: number;
+  minX: number;
+  minY: number;
+  maxX: number;
+  maxY: number;
+  valid: boolean;
+} {
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  let valid = false;
+  for (const c of contours) {
+    if (!c.enabled || !c.d.trim()) continue;
+    const b = measureSvgPathBounds(c.d);
+    if (!b.valid) continue;
+    valid = true;
+    if (b.minX < minX) minX = b.minX;
+    if (b.minY < minY) minY = b.minY;
+    if (b.maxX > maxX) maxX = b.maxX;
+    if (b.maxY > maxY) maxY = b.maxY;
+  }
+  if (!valid) {
+    return { cx: 0, cy: 0, minX: 0, minY: 0, maxX: 0, maxY: 0, valid: false };
+  }
+  return {
+    cx: (minX + maxX) * 0.5,
+    cy: (minY + maxY) * 0.5,
+    minX,
+    minY,
+    maxX,
+    maxY,
+    valid: true,
+  };
+}
+
+/**
+ * Adobe Illustrator transform (Rotate / Scale / Reflect / Move) applied cleanly around a pivot.
+ */
+export function transformContours(
+  contours: GlyphContour[],
+  options: ContourTransformOptions,
+  pivot?: Point2D
+): GlyphContour[] {
+  const bounds = measureContoursCenter(contours);
+  if (!bounds.valid) return contours;
+  const cx = pivot?.x ?? bounds.cx;
+  const cy = pivot?.y ?? bounds.cy;
+  const sx = (options.scaleX ?? 1) * (options.flipH ? -1 : 1);
+  const sy = (options.scaleY ?? 1) * (options.flipV ? -1 : 1);
+  const rot = options.rotateDeg ?? 0;
+  const tx = options.translateX ?? 0;
+  const ty = options.translateY ?? 0;
+
+  return contours.map((c) => {
+    if (!c.enabled || !c.d.trim()) return c;
+    let p = svgpath(c.d).abs().unshort().unarc().translate(-cx, -cy);
+    if (sx !== 1 || sy !== 1) p = p.scale(sx, sy);
+    if (rot !== 0) p = p.rotate(rot);
+    p = p.translate(cx + tx, cy + ty).round(2);
+    const nextD = p.toString();
+    const selfIntersectionCount = countContourSelfIntersections(nextD);
+    const segs = parseClosedContourSegments(nextD);
+    const serialized = serializeClosedSegments(segs);
+    return {
+      ...c,
+      d: serialized.d || nextD,
+      nodeCount: serialized.nodeCount || c.nodeCount,
+      areaEstimate: serialized.areaEstimate || c.areaEstimate,
+      selfIntersectionCount,
+    };
+  });
+}
+
+/**
+ * Adobe Illustrator Convert Anchor Point Tool (Shift+C):
+ * Toggles a specific anchor point between a sharp corner and a smooth cubic bezier curve.
+ */
+export function toggleAnchorSmoothCorner(
+  contours: GlyphContour[],
+  contourId: string,
+  anchorIndex: number
+): GlyphContour[] {
+  return contours.map((c) => {
+    if (c.id !== contourId || !c.enabled) return c;
+    const segs = parseClosedContourSegments(c.d);
+    const n = segs.length;
+    if (n < 2) return c;
+
+    const idx = ((anchorIndex % n) + n) % n;
+    const prevIdx = (idx - 1 + n) % n;
+    const prevSeg = segs[prevIdx];
+    const nextSeg = segs[idx];
+
+    const isCurrentlyCurve = prevSeg.type === 'C' || nextSeg.type === 'C';
+    const updated: CubicSegment[] = segs.map((s) => ({
+      ...s,
+      p0: { ...s.p0 },
+      p1: { ...s.p1 },
+      c1: s.c1 ? { ...s.c1 } : undefined,
+      c2: s.c2 ? { ...s.c2 } : undefined,
+    }));
+
+    if (isCurrentlyCurve) {
+      // Snap adjacent handles into a crisp sharp corner
+      updated[prevIdx] = {
+        type: 'L',
+        p0: updated[prevIdx].p0,
+        p1: updated[prevIdx].p1,
+      };
+      updated[idx] = {
+        type: 'L',
+        p0: updated[idx].p0,
+        p1: updated[idx].p1,
+      };
+    } else {
+      // Smooth corner using tangent vector between predecessor and successor anchors
+      const pPrev = updated[prevIdx].p0;
+      const pCurr = updated[idx].p0;
+      const pNext = updated[idx].p1;
+      const vx = pNext.x - pPrev.x;
+      const vy = pNext.y - pPrev.y;
+      const vLen = Math.hypot(vx, vy) || 1;
+      const tx = vx / vLen;
+      const ty = vy / vLen;
+
+      const dIn = Math.hypot(pCurr.x - pPrev.x, pCurr.y - pPrev.y) * 0.32;
+      const dOut = Math.hypot(pNext.x - pCurr.x, pNext.y - pCurr.y) * 0.32;
+
+      updated[prevIdx] = {
+        type: 'C',
+        p0: pPrev,
+        c1: {
+          x: pPrev.x + (pCurr.x - pPrev.x) * 0.33,
+          y: pPrev.y + (pCurr.y - pPrev.y) * 0.33,
+        },
+        c2: {
+          x: pCurr.x - tx * dIn,
+          y: pCurr.y - ty * dIn,
+        },
+        p1: pCurr,
+      };
+      updated[idx] = {
+        type: 'C',
+        p0: pCurr,
+        c1: {
+          x: pCurr.x + tx * dOut,
+          y: pCurr.y + ty * dOut,
+        },
+        c2: {
+          x: pNext.x - (pNext.x - pCurr.x) * 0.33,
+          y: pNext.y - (pNext.y - pCurr.y) * 0.33,
+        },
+        p1: pNext,
+      };
+    }
+
+    const serialized = serializeClosedSegments(updated);
+    if (!serialized.d) return c;
+    return {
+      ...c,
+      d: serialized.d,
+      nodeCount: serialized.nodeCount,
+      areaEstimate: serialized.areaEstimate,
+      selfIntersectionCount: serialized.selfIntersectionCount,
+    };
+  });
+}
+
+/**
+ * Adobe Illustrator Path > Simplify: reduces redundant near-collinear segments while preserving silhouette.
+ */
+export function simplifyContours(contours: GlyphContour[], tolerance = 2.0): GlyphContour[] {
+  return contours.map((c) => {
+    if (!c.enabled || !c.d.trim()) return c;
+    const segs = parseClosedContourSegments(c.d);
+    if (segs.length <= 4) return c;
+
+    const kept: CubicSegment[] = segs.map((s) => ({
+      ...s,
+      p0: { ...s.p0 },
+      p1: { ...s.p1 },
+      c1: s.c1 ? { ...s.c1 } : undefined,
+      c2: s.c2 ? { ...s.c2 } : undefined,
+    }));
+
+    let changed = true;
+    while (changed && kept.length > 4) {
+      changed = false;
+      for (let i = 0; i < kept.length; i++) {
+        if (kept.length <= 4) break;
+        const prev = kept[i];
+        const next = kept[(i + 1) % kept.length];
+        const dx = next.p1.x - prev.p0.x;
+        const dy = next.p1.y - prev.p0.y;
+        const len = Math.hypot(dx, dy);
+        if (len < 1e-4) {
+          kept.splice((i + 1) % kept.length, 1);
+          changed = true;
+          break;
+        }
+        const distToLine =
+          Math.abs(dy * prev.p1.x - dx * prev.p1.y + next.p1.x * prev.p0.y - next.p1.y * prev.p0.x) /
+          len;
+        const segLen = Math.hypot(prev.p1.x - prev.p0.x, prev.p1.y - prev.p0.y);
+        if (distToLine <= tolerance || segLen <= Math.max(0.8, tolerance * 0.6)) {
+          const isCurve = prev.type === 'C' || next.type === 'C';
+          const merged: CubicSegment = isCurve
+            ? {
+                type: 'C',
+                p0: prev.p0,
+                c1: prev.c1 ?? {
+                  x: prev.p0.x + dx * 0.33,
+                  y: prev.p0.y + dy * 0.33,
+                },
+                c2: next.c2 ?? {
+                  x: next.p1.x - dx * 0.33,
+                  y: next.p1.y - dy * 0.33,
+                },
+                p1: next.p1,
+              }
+            : { type: 'L', p0: prev.p0, p1: next.p1 };
+          const nextIdx = (i + 1) % kept.length;
+          if (nextIdx === 0) {
+            kept[i] = merged;
+            kept.shift();
+          } else {
+            kept.splice(i, 2, merged);
+          }
+          changed = true;
+          break;
+        }
+      }
+    }
+
+    const serialized = serializeClosedSegments(kept);
+    if (!serialized.d) return c;
+    return {
+      ...c,
+      d: serialized.d,
+      nodeCount: serialized.nodeCount,
+      areaEstimate: serialized.areaEstimate,
+      selfIntersectionCount: serialized.selfIntersectionCount,
+    };
+  });
 }

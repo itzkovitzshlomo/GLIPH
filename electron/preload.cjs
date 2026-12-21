@@ -33,4 +33,16 @@ contextBridge.exposeInMainWorld('glyphCraftDesktop', {
       ipcRenderer.removeListener('project:opened-from-os', handler);
     };
   },
+  getMcpStatus: () => ipcRenderer.invoke('mcp:get-status'),
+  setMcpConfig: (patch) => ipcRenderer.invoke('mcp:set-config', patch),
+  onMcpStatus: (callback) => {
+    if (typeof callback !== 'function') {
+      return () => {};
+    }
+    const handler = (_event, status) => callback(status);
+    ipcRenderer.on('mcp:status', handler);
+    return () => {
+      ipcRenderer.removeListener('mcp:status', handler);
+    };
+  },
 });

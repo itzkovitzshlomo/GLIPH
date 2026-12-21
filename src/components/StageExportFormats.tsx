@@ -95,8 +95,8 @@ export const StageExportFormats: React.FC<StageExportFormatsProps> = ({
   const [copiedCss, setCopiedCss] = useState(false);
   const [isZipping, setIsZipping] = useState(false);
   const [showAdvancedMeta, setShowAdvancedMeta] = useState(false);
-  const [showQaDetails, setShowQaDetails] = useState(false);
-  const [showWebFormats, setShowWebFormats] = useState(false);
+  const [showQaDetails, setShowQaDetails] = useState(true);
+  const [showWebFormats, setShowWebFormats] = useState(true);
 
   const handleCopyCss = async () => {
     if (!compiled?.cssSnippet) return;
@@ -347,7 +347,8 @@ export const StageExportFormats: React.FC<StageExportFormatsProps> = ({
               <h2 className="text-base font-semibold text-zinc-900">הורדת קבצי הפונט</h2>
               {compiled ? (
                 <p className="text-xs text-zinc-500 tabular-nums mt-0.5">
-                  {compiled.familyName} ({compiled.styleName}) · {compiled.glyphCount} תווים מוכנים להורדה
+                  {compiled.familyName} ({compiled.styleName}) · {compiled.glyphCount} תווים ·{' '}
+                  {compiled.kernPairCount} זוגות קרנינג · UPM {metadata.unitsPerEm} ({metadata.ascender}/{metadata.descender})
                 </p>
               ) : (
                 <p className="text-xs text-zinc-500 mt-0.5">

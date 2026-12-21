@@ -228,7 +228,7 @@ export const StageKerningAndCompare: React.FC<StageKerningAndCompareProps> = ({
                 fontKerning: 'none',
                 fontFeatureSettings: '"kern" 0',
               }}
-              className="min-h-[110px] flex items-center break-all text-zinc-800"
+              className="adobe-artboard min-h-[110px] rounded-[4px] px-4 py-2 flex items-center break-all"
             >
               {compareText || '—'}
             </div>
@@ -250,7 +250,7 @@ export const StageKerningAndCompare: React.FC<StageKerningAndCompareProps> = ({
                 fontKerning: 'normal',
                 fontFeatureSettings: '"kern" 1',
               }}
-              className="min-h-[110px] flex items-center break-all text-zinc-950"
+              className="adobe-artboard min-h-[110px] rounded-[4px] px-4 py-2 flex items-center break-all"
             >
               {compareText || '—'}
             </div>
@@ -370,7 +370,7 @@ export const StageKerningAndCompare: React.FC<StageKerningAndCompareProps> = ({
                     style={{
                       fontFamily: liveFontFamily ? `'${liveFontFamily}', sans-serif` : 'inherit',
                     }}
-                    className="text-2xl text-zinc-950 w-16 text-center"
+                    className="adobe-artboard text-2xl w-16 py-1 rounded-[3px] border border-[#525252] text-center"
                   >
                     {pair.leftChar}
                     {pair.rightChar}

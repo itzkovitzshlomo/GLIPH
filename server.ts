@@ -4,6 +4,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { compileAllFontFormats } from './server/fontCompiler.ts';
 import { recognizeAnnotatedGlyphs } from './server/geminiVision.ts';
+import { attachMcpRoutes, McpWorkspaceHub } from './server/mcpServer.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -61,6 +62,18 @@ async function startServer() {
       res.status(500).json({ error: message });
     }
   });
+
+  const mcpHub = new McpWorkspaceHub();
+  mcpHub.setHostInfo({
+    isDesktop: false,
+    enabled: true,
+    running: true,
+    host: 'localhost',
+    port: PORT,
+    stdioScriptPath: path.resolve(__dirname, 'dist-electron', 'mcp-server.cjs'),
+    appExecPath: process.execPath,
+  });
+  attachMcpRoutes(app, mcpHub);
 
   if (process.env.NODE_ENV !== 'production') {
     const { createServer: createViteServer } = await import('vite');

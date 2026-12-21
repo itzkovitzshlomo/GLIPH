@@ -1,3 +1,5 @@
+import type { McpServerStatusSnapshot } from '../../server/mcpTypes';
+
 export type UpdaterStatus =
   | 'idle'
   | 'checking'
@@ -68,6 +70,9 @@ export interface GlyphCraftDesktopBridge {
   onOpenProjectFile: (
     callback: (payload: { filePath: string; content: string }) => void
   ) => () => void;
+  getMcpStatus: () => Promise<McpServerStatusSnapshot>;
+  setMcpConfig: (patch: { enabled?: boolean; port?: number }) => Promise<McpServerStatusSnapshot>;
+  onMcpStatus: (callback: (status: McpServerStatusSnapshot) => void) => () => void;
 }
 
 declare global {

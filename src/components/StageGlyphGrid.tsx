@@ -19,8 +19,10 @@ import {
   ArrowLeft,
   ArrowRight,
   RotateCcw,
+  Eye,
 } from 'lucide-react';
 import { measureSvgPathBounds } from '../lib/vectorSmoother';
+import type { SplitAxis, SplitDirection } from '../lib/glyphExtractor';
 import type { ExtractedGlyph, VectorSmoothSettings } from '../types/font';
 
 const HEBREW_22 = Array.from('אבגדהוזחטיכלמנסעפצקרשת');
@@ -38,7 +40,12 @@ interface StageGlyphGridProps {
   onGoToKerning: () => void;
   onGoToPreview: () => void;
   onOpenContourEditor: (glyphId: string) => void;
-  onSplitGlyph: (glyphId: string) => void;
+  onSplitGlyph: (
+    glyphId: string,
+    splitRatio?: number,
+    splitAxis?: SplitAxis,
+    splitSide?: SplitDirection
+  ) => void;
   onMergeWithNext: (glyphId: string) => void;
   onDeleteGlyph: (glyphId: string) => void;
 }
@@ -53,6 +60,7 @@ export const StageGlyphGrid: React.FC<StageGlyphGridProps> = ({
   onRunAiRecognize,
   onGoToUpload,
   onGoToKerning,
+  onGoToPreview,
   onOpenContourEditor,
   onSplitGlyph,
   onMergeWithNext,
@@ -61,6 +69,7 @@ export const StageGlyphGrid: React.FC<StageGlyphGridProps> = ({
   const [selectedId, setSelectedId] = useState<string>(glyphs[0]?.id ?? '');
   const [searchQuery, setSearchQuery] = useState('');
   const [filterMode, setFilterMode] = useState<'all' | 'issues'>('all');
+  const [showSplitPad, setShowSplitPad] = useState(false);
   const [inspectorView, setInspectorView] = useState<'vector' | 'overlay' | 'source'>('overlay');
   const [showBulkMenu, setShowBulkMenu] = useState(false);
   const [showAdvancedMetrics, setShowAdvancedMetrics] = useState(false);
@@ -344,6 +353,15 @@ export const StageGlyphGrid: React.FC<StageGlyphGridProps> = ({
 
           <button
             type="button"
+            onClick={onGoToPreview}
+            className="px-3 py-1.5 text-xs font-medium border border-zinc-300 bg-white hover:bg-zinc-50 text-zinc-800 rounded-lg flex items-center gap-1.5 whitespace-nowrap"
+          >
+            <Eye className="w-3.5 h-3.5 text-zinc-600" />
+            <span>בדיקה חיה</span>
+          </button>
+
+          <button
+            type="button"
             onClick={onGoToKerning}
             className="px-4 py-1.5 text-xs font-semibold bg-[#2563EB] hover:bg-[#1D4ED8] text-white rounded-lg flex items-center gap-1.5 whitespace-nowrap"
           >
@@ -360,6 +378,14 @@ export const StageGlyphGrid: React.FC<StageGlyphGridProps> = ({
           <span className="tabular-nums">
             {diagnostics.basePresent}/22 אותיות · {diagnostics.sofiotPresent}/5 סופיות
           </span>
+          {diagnostics.medianStroke > 0 && (
+            <>
+              <span aria-hidden="true">·</span>
+              <span className="tabular-nums text-zinc-600">
+                עובי קו ממוצע: <span className="font-mono font-medium text-zinc-900">{diagnostics.medianStroke.toFixed(1)}px</span>
+              </span>
+            </>
+          )}
           {diagnostics.missingAll.length > 0 && (
             <span className="text-zinc-500">
               חסרות: <span className="font-semibold text-zinc-800">{diagnostics.missingAll.join(' ')}</span>
@@ -518,7 +544,7 @@ export const StageGlyphGrid: React.FC<StageGlyphGridProps> = ({
                             aria-label="זוהתה הצטלבות בקו המתאר"
                           />
                         )}
-                        <span>{g.enabled ? 'כלול' : 'מוחרג'}</span>
+                        <span>{g.enabled ? `${Math.round(g.advanceWidth)} UPM` : 'מוחרג'}</span>
                       </span>
                       <div className="flex items-center gap-1">
                         <button
@@ -782,12 +808,16 @@ export const StageGlyphGrid: React.FC<StageGlyphGridProps> = ({
             <div className="grid grid-cols-3 gap-2">
               <button
                 type="button"
-                disabled={selectedGlyph.bbox.width < 10}
-                onClick={() => onSplitGlyph(selectedGlyph.id)}
-                className="py-1.5 px-2 text-xs font-medium border border-zinc-300 bg-white hover:bg-zinc-50 text-zinc-800 rounded-lg transition-colors flex items-center justify-center gap-1 disabled:opacity-40 whitespace-nowrap"
-                title="פצל שתי אותיות שחוברו בטעות"
+                disabled={selectedGlyph.bbox.width < 8 && selectedGlyph.bbox.height < 8}
+                onClick={() => setShowSplitPad((v) => !v)}
+                className={`py-1.5 px-2 text-xs font-medium border rounded-lg transition-colors flex items-center justify-center gap-1 disabled:opacity-40 whitespace-nowrap ${
+                  showSplitPad
+                    ? 'border-amber-500 bg-amber-500 text-white'
+                    : 'border-zinc-300 bg-white hover:bg-zinc-50 text-zinc-800'
+                }`}
+                title="פצל אותיות מחוברות לכל כיוון (למעלה, למטה, ימין, שמאל)"
               >
-                <Scissors className="w-3.5 h-3.5 text-amber-600" />
+                <Scissors className={`w-3.5 h-3.5 ${showSplitPad ? 'text-white' : 'text-amber-600'}`} />
                 <span>פצל אות</span>
               </button>
               <button
@@ -810,6 +840,75 @@ export const StageGlyphGrid: React.FC<StageGlyphGridProps> = ({
                 <span>מחק</span>
               </button>
             </div>
+
+            {showSplitPad && (
+              <div className="bg-amber-50/90 border border-amber-200 rounded-lg p-2.5 space-y-2">
+                <div className="flex items-center justify-between text-[11px] font-semibold text-amber-950">
+                  <span>פיצול מהיר לפי צד:</span>
+                  <button
+                    type="button"
+                    onClick={() => onSplitGlyph(selectedGlyph.id, undefined, 'vertical')}
+                    className="text-[#1D4ED8] hover:underline font-medium"
+                  >
+                    אוטומטי (אמצע)
+                  </button>
+                </div>
+                <div className="grid grid-cols-4 gap-1.5">
+                  <button
+                    type="button"
+                    disabled={selectedGlyph.bbox.height < 8}
+                    onClick={() => {
+                      onSplitGlyph(selectedGlyph.id, undefined, 'horizontal', 'top');
+                      setShowSplitPad(false);
+                    }}
+                    className="py-1.5 px-1 text-[11px] font-medium bg-white hover:bg-amber-100 border border-amber-200 text-amber-950 rounded-md flex flex-col items-center gap-0.5 disabled:opacity-40"
+                    title="פצל חלק עליון מהאות"
+                  >
+                    <ArrowUp className="w-3.5 h-3.5 text-amber-700" />
+                    <span>למעלה</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={selectedGlyph.bbox.height < 8}
+                    onClick={() => {
+                      onSplitGlyph(selectedGlyph.id, undefined, 'horizontal', 'bottom');
+                      setShowSplitPad(false);
+                    }}
+                    className="py-1.5 px-1 text-[11px] font-medium bg-white hover:bg-amber-100 border border-amber-200 text-amber-950 rounded-md flex flex-col items-center gap-0.5 disabled:opacity-40"
+                    title="פצל חלק תחתון מהאות"
+                  >
+                    <ArrowDown className="w-3.5 h-3.5 text-amber-700" />
+                    <span>למטה</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={selectedGlyph.bbox.width < 8}
+                    onClick={() => {
+                      onSplitGlyph(selectedGlyph.id, undefined, 'vertical', 'right');
+                      setShowSplitPad(false);
+                    }}
+                    className="py-1.5 px-1 text-[11px] font-medium bg-white hover:bg-amber-100 border border-amber-200 text-amber-950 rounded-md flex flex-col items-center gap-0.5 disabled:opacity-40"
+                    title="פצל צד ימין מהאות"
+                  >
+                    <ArrowRight className="w-3.5 h-3.5 text-amber-700" />
+                    <span>ימין</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={selectedGlyph.bbox.width < 8}
+                    onClick={() => {
+                      onSplitGlyph(selectedGlyph.id, undefined, 'vertical', 'left');
+                      setShowSplitPad(false);
+                    }}
+                    className="py-1.5 px-1 text-[11px] font-medium bg-white hover:bg-amber-100 border border-amber-200 text-amber-950 rounded-md flex flex-col items-center gap-0.5 disabled:opacity-40"
+                    title="פצל צד שמאל מהאות"
+                  >
+                    <ArrowLeft className="w-3.5 h-3.5 text-amber-700" />
+                    <span>שמאל</span>
+                  </button>
+                </div>
+              </div>
+            )}
 
             <hr className="border-zinc-200" />
 

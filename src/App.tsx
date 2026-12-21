@@ -1,6 +1,26 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
-import { Check, Download, FolderOpen, LogIn, RefreshCw, Save, Upload, X } from 'lucide-react';
+import {
+  AlignHorizontalSpaceAround,
+  Check,
+  Download,
+  Eye,
+  FolderOpen,
+  Image as ImageIcon,
+  Layers,
+  LogIn,
+  MousePointer2,
+  PenTool,
+  Plug,
+  Redo2,
+  RefreshCw,
+  Save,
+  Sparkles,
+  Type,
+  Undo2,
+  Upload,
+  X,
+} from 'lucide-react';
 import { auth, googleProvider } from './firebase';
 import {
   deleteProjectFromCloud,
@@ -23,9 +43,12 @@ import {
 import {
   extractGlyphBoundingBoxes,
   findBestSplitRatio,
+  findDirectionalSplit,
   forceSplitBox,
   mergeTwoBoxes,
   renderAnnotatedSpecimen,
+  type SplitAxis,
+  type SplitDirection,
 } from './lib/glyphExtractor';
 import {
   measureSvgPathBounds,
@@ -62,7 +85,9 @@ import { StageExportFormats } from './components/StageExportFormats';
 import { GlyphContourEditor } from './components/GlyphContourEditor';
 import { ProjectsModal } from './components/ProjectsModal';
 import { GitHubUpdaterModal } from './components/GitHubUpdaterModal';
+import { McpConnectModal } from './components/McpConnectModal';
 import type { DesktopUpdaterState } from './types/desktop';
+import type { McpServerStatusSnapshot, McpUiAction } from '../server/mcpTypes';
 import type {
   BoundingBox,
   CompileFontResponse,
@@ -76,6 +101,18 @@ import type {
 } from './types/font';
 
 type StudioTab = 'upload' | 'glyphs' | 'kerning' | 'preview' | 'export';
+
+interface AppHistorySnapshot {
+  glyphs: ExtractedGlyph[];
+  kerningPairs: KerningPair[];
+  smooth: VectorSmoothSettings;
+  metadata: FontMetadata;
+  boxes: BoundingBox[];
+  direction: 'rtl' | 'ltr';
+  sourceDataUrl: string | null;
+}
+
+const MAX_UNDO_HISTORY = 30;
 
 const DEFAULT_HEBREW_FALLBACK = 'אבגדהוזחטיכלמנסעפצקרשת';
 const DEFAULT_LATIN_FALLBACK = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
@@ -262,6 +299,12 @@ export default function App() {
   const [projectNotice, setProjectNotice] = useState<string | null>(null);
   const [isUpdaterModalOpen, setIsUpdaterModalOpen] = useState(false);
   const [desktopUpdater, setDesktopUpdater] = useState<DesktopUpdaterState | null>(null);
+  const [isMcpModalOpen, setIsMcpModalOpen] = useState(false);
+  const [mcpStatus, setMcpStatus] = useState<McpServerStatusSnapshot | null>(null);
+
+  const [undoStack, setUndoStack] = useState<AppHistorySnapshot[]>([]);
+  const [redoStack, setRedoStack] = useState<AppHistorySnapshot[]>([]);
+  const lastUndoKeyRef = useRef<{ key: string; at: number } | null>(null);
 
   const assignedCharsRef = useRef<string[]>([]);
   const verticalOffsetsRef = useRef<Record<number, number>>({});
@@ -275,6 +318,126 @@ export default function App() {
   const pendingAutoRecognizeRef = useRef(false);
   const recognizeSeqRef = useRef(0);
   const localFileInputRef = useRef<HTMLInputElement>(null);
+  const segmentationSigRef = useRef<string>('');
+  const smoothTraceSigRef = useRef<string>('');
+  const lastSentSourceRef = useRef<string | null | undefined>(undefined);
+  const mcpActionHandlerRef = useRef<(action: McpUiAction) => void>(() => undefined);
+
+  const captureSnapshot = useCallback(
+    (): AppHistorySnapshot => ({
+      glyphs,
+      kerningPairs,
+      smooth,
+      metadata,
+      boxes,
+      direction,
+      sourceDataUrl,
+    }),
+    [glyphs, kerningPairs, smooth, metadata, boxes, direction, sourceDataUrl]
+  );
+
+  const restoreSnapshot = useCallback((snap: AppHistorySnapshot) => {
+    skipNextPipelineRef.current = true;
+    assignedCharsRef.current = snap.glyphs.map((g) => g.char);
+    const vMap: Record<number, number> = {};
+    const sMap: Record<number, number> = {};
+    const lMap: Record<number, number> = {};
+    const rMap: Record<number, number> = {};
+    snap.glyphs.forEach((g, idx) => {
+      vMap[idx] = g.verticalOffset ?? 0;
+      sMap[idx] = g.scalePercent ?? 100;
+      lMap[idx] = g.leftSideBearing ?? snap.smooth.sideBearing;
+      if (typeof g.rightSideBearing === 'number') {
+        rMap[idx] = g.rightSideBearing;
+      }
+    });
+    verticalOffsetsRef.current = vMap;
+    scalePercentsRef.current = sMap;
+    leftBearingsRef.current = lMap;
+    rightBearingsRef.current = rMap;
+
+    setGlyphs(snap.glyphs);
+    setKerningPairs(snap.kerningPairs);
+    setSmooth(snap.smooth);
+    setMetadata(snap.metadata);
+    setBoxes(snap.boxes);
+    setDirection(snap.direction);
+    if (snap.sourceDataUrl !== sourceDataUrl) {
+      setSourceDataUrl(snap.sourceDataUrl);
+    }
+    setCompiled(null);
+  }, [sourceDataUrl]);
+
+  const pushUndoSnapshot = useCallback(
+    (debounceKey?: string) => {
+      const now = Date.now();
+      if (
+        debounceKey &&
+        lastUndoKeyRef.current &&
+        lastUndoKeyRef.current.key === debounceKey &&
+        now - lastUndoKeyRef.current.at < 450
+      ) {
+        lastUndoKeyRef.current.at = now;
+        return;
+      }
+      lastUndoKeyRef.current = debounceKey ? { key: debounceKey, at: now } : null;
+      const snap = captureSnapshot();
+      setUndoStack((prev) => [...prev.slice(-(MAX_UNDO_HISTORY - 1)), snap]);
+      setRedoStack([]);
+    },
+    [captureSnapshot]
+  );
+
+  const handleGlobalUndo = useCallback(() => {
+    if (undoStack.length === 0) return;
+    const prevSnap = undoStack[undoStack.length - 1];
+    const currentSnap = captureSnapshot();
+    setUndoStack((prev) => prev.slice(0, -1));
+    setRedoStack((prev) => [...prev.slice(-(MAX_UNDO_HISTORY - 1)), currentSnap]);
+    restoreSnapshot(prevSnap);
+  }, [undoStack, captureSnapshot, restoreSnapshot]);
+
+  const handleGlobalRedo = useCallback(() => {
+    if (redoStack.length === 0) return;
+    const nextSnap = redoStack[redoStack.length - 1];
+    const currentSnap = captureSnapshot();
+    setRedoStack((prev) => prev.slice(0, -1));
+    setUndoStack((prev) => [...prev.slice(-(MAX_UNDO_HISTORY - 1)), currentSnap]);
+    restoreSnapshot(nextSnap);
+  }, [redoStack, captureSnapshot, restoreSnapshot]);
+
+  // Global keyboard shortcuts: Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y (uses e.code so it works in Hebrew layout too!)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (editingGlyphId) return; // GlyphContourEditor handles its own modal undo/redo
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      const mod = e.ctrlKey || e.metaKey;
+      if (!mod) return;
+      const isZ = e.code === 'KeyZ' || e.key.toLowerCase() === 'z';
+      const isY = e.code === 'KeyY' || e.key.toLowerCase() === 'y';
+      if (isZ && e.shiftKey) {
+        e.preventDefault();
+        handleGlobalRedo();
+      } else if (isZ) {
+        e.preventDefault();
+        handleGlobalUndo();
+      } else if (isY) {
+        e.preventDefault();
+        handleGlobalRedo();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [editingGlyphId, handleGlobalUndo, handleGlobalRedo]);
 
   useEffect(() => {
     glyphsRef.current = glyphs;
@@ -1000,12 +1163,99 @@ export default function App() {
   };
 
   useEffect(() => {
-    if (!sourceDataUrl) return;
-    if (skipNextPipelineRef.current) {
-      skipNextPipelineRef.current = false;
+    if (!sourceDataUrl) {
+      segmentationSigRef.current = '';
       return;
     }
+    if (skipNextPipelineRef.current) {
+      skipNextPipelineRef.current = false;
+      segmentationSigRef.current = `${sourceDataUrl.length}:${sourceDataUrl.slice(0, 48)}|${JSON.stringify(cleanup)}|${singleGlyphMode}|${direction}|${fontMode}|${rasterRemoveBg}|${rasterBgTolerance}`;
+      smoothTraceSigRef.current = `${smooth.turdSize}|${smooth.alphaMax}|${smooth.optTolerance}|${smooth.curveSimplifyTolerance}|${smooth.straightenThresholdDeg}|${smooth.fontWeightDelta}`;
+      return;
+    }
+
+    const nextSegSig = `${sourceDataUrl.length}:${sourceDataUrl.slice(0, 48)}|${JSON.stringify(cleanup)}|${singleGlyphMode}|${direction}|${fontMode}|${rasterRemoveBg}|${rasterBgTolerance}`;
+    const nextTraceSig = `${smooth.turdSize}|${smooth.alphaMax}|${smooth.optTolerance}|${smooth.curveSimplifyTolerance}|${smooth.straightenThresholdDeg}|${smooth.fontWeightDelta}`;
+
     const timer = setTimeout(() => {
+      const canPreserveExisting =
+        segmentationSigRef.current === nextSegSig &&
+        processed !== null &&
+        glyphsRef.current.length > 0 &&
+        !pendingAutoRecognizeRef.current;
+
+      if (canPreserveExisting) {
+        const needsVectorRetrace = smoothTraceSigRef.current !== nextTraceSig;
+        smoothTraceSigRef.current = nextTraceSig;
+
+        setGlyphs((prev) => {
+          const next = prev.map((g, idx) => {
+            const activeSmooth = g.customSmooth ?? smooth;
+            if (isRasterGlyph(g)) {
+              return updateRasterGlyphMetrics(g, activeSmooth);
+            }
+            if (needsVectorRetrace && !g.customSmooth) {
+              const retraced = vectorizeGlyphFromBinary(
+                processed.binary,
+                processed.width,
+                processed.height,
+                g.bbox,
+                g.rowBaselineY,
+                g.rowCapHeight,
+                idx,
+                g.char,
+                smooth,
+                originalUpscaledImgRef.current,
+                g.verticalOffset,
+                g.scalePercent
+              );
+              const rebuilt = rebuildFontPathD(
+                {
+                  ...retraced,
+                  id: g.id,
+                  enabled: g.enabled,
+                  leftSideBearing: g.leftSideBearing,
+                  rightSideBearing: g.rightSideBearing ?? retraced.rightSideBearing,
+                  manuallyLabeled: g.manuallyLabeled,
+                  aiConfidence: g.aiConfidence,
+                },
+                smooth
+              );
+              return {
+                ...retraced,
+                glyphMode: 'vector' as const,
+                id: g.id,
+                enabled: g.enabled,
+                leftSideBearing: g.leftSideBearing,
+                rightSideBearing: rebuilt.resolvedRightSideBearing,
+                fontPathD: rebuilt.fontPathD,
+                advanceWidth: rebuilt.advanceWidth,
+                manuallyLabeled: g.manuallyLabeled,
+                aiConfidence: g.aiConfidence,
+              };
+            }
+            const rebuilt = rebuildFontPathD(g, activeSmooth);
+            return {
+              ...g,
+              fontPathD: rebuilt.fontPathD,
+              advanceWidth: rebuilt.advanceWidth,
+              rightSideBearing: rebuilt.resolvedRightSideBearing,
+            };
+          });
+          setKerningPairs(
+            generateAutomaticKerningPairs(next, {
+              direction,
+              targetOpticalGap,
+            })
+          );
+          return next;
+        });
+        setCompiled(null);
+        return;
+      }
+
+      segmentationSigRef.current = nextSegSig;
+      smoothTraceSigRef.current = nextTraceSig;
       runPipeline(
         sourceDataUrl,
         cleanup,
@@ -1092,6 +1342,7 @@ export default function App() {
 
   const handleApplyErasedSourceImage = (nextDataUrl: string) => {
     if (!nextDataUrl || nextDataUrl === sourceDataUrl) return;
+    pushUndoSnapshot('erase-source');
     if (sourceDataUrl) {
       setSourceEraseHistory((prev) => [...prev.slice(-19), sourceDataUrl]);
     }
@@ -1102,6 +1353,7 @@ export default function App() {
   const handleUndoErasedSourceImage = () => {
     setSourceEraseHistory((prev) => {
       if (prev.length === 0) return prev;
+      pushUndoSnapshot('undo-erase-source');
       const last = prev[prev.length - 1];
       setSourceDataUrl(last);
       setCompiled(null);
@@ -1111,6 +1363,7 @@ export default function App() {
 
   const handleResetErasedSourceImage = () => {
     if (!untouchedSourceDataUrl || untouchedSourceDataUrl === sourceDataUrl) return;
+    pushUndoSnapshot('reset-erase-source');
     if (sourceDataUrl) {
       setSourceEraseHistory((prev) => [...prev.slice(-19), sourceDataUrl]);
     }
@@ -1119,6 +1372,7 @@ export default function App() {
   };
 
   const handleRunAiRecognize = async () => {
+    pushUndoSnapshot('auto-recognize');
     await runSmartAutoRecognition(glyphs, processed, direction, {
       forceAll: true,
       silent: false,
@@ -1126,6 +1380,7 @@ export default function App() {
   };
 
   const handleUpdateGlyph = (id: string, patch: Partial<ExtractedGlyph>) => {
+    pushUndoSnapshot(`update-glyph:${id}:${Object.keys(patch).sort().join(',')}`);
     let editedGlyph: ExtractedGlyph | null = null;
     setGlyphs((prev) =>
       prev.map((g, idx) => {
@@ -1259,6 +1514,7 @@ export default function App() {
   };
 
   const handleToggleContour = (glyphId: string, contourId: string) => {
+    pushUndoSnapshot(`toggle-contour:${glyphId}`);
     setGlyphs((prev) =>
       prev.map((g) => {
         if (g.id !== glyphId) return g;
@@ -1281,6 +1537,7 @@ export default function App() {
   };
 
   const handleUpdateGlyphContours = (glyphId: string, nextContours: GlyphContour[]) => {
+    pushUndoSnapshot(`update-contours:${glyphId}`);
     setGlyphs((prev) =>
       prev.map((g) => {
         if (g.id !== glyphId) return g;
@@ -1307,6 +1564,7 @@ export default function App() {
       .map((item, idx) => ({ item, idx }))
       .filter(({ item }) => !idSet.has(item.id));
     if (remainingEntries.length === glyphs.length) return;
+    pushUndoSnapshot('delete-glyphs');
 
     const rebuildMap = (rec: Record<number, number>): Record<number, number> => {
       const next: Record<number, number> = {};
@@ -1360,6 +1618,7 @@ export default function App() {
   };
 
   const handleRemoveSmallContours = (glyphId: string) => {
+    pushUndoSnapshot(`remove-specks:${glyphId}`);
     setGlyphs((prev) =>
       prev.map((g) => {
         if (g.id !== glyphId || g.contours.length <= 1) return g;
@@ -1388,6 +1647,7 @@ export default function App() {
 
   const handleRetraceSingleGlyph = (glyphId: string, customSmooth: VectorSmoothSettings) => {
     if (!processed) return;
+    pushUndoSnapshot(`retrace:${glyphId}`);
     const rasterCanvas = canvasFromImageElement(originalUpscaledImgRef.current);
     setGlyphs((prev) =>
       prev.map((g, idx) => {
@@ -1436,17 +1696,42 @@ export default function App() {
     setCompiled(null);
   };
 
-  const handleSplitGlyph = (glyphId: string, splitRatio?: number) => {
+  const handleSplitGlyph = (
+    glyphId: string,
+    splitRatio?: number,
+    splitAxis: SplitAxis = 'vertical',
+    splitSide?: SplitDirection
+  ) => {
     if (!processed) return;
     const idx = glyphs.findIndex((g) => g.id === glyphId);
     if (idx < 0) return;
+    pushUndoSnapshot('split-glyph');
     const target = glyphs[idx];
 
-    const splitPair = forceSplitBox(target.bbox, processed.binary, processed.width, splitRatio);
+    let effectiveAxis: SplitAxis = splitAxis;
+    let effectiveRatio = splitRatio;
+    if (splitSide && effectiveRatio === undefined) {
+      const resolved = findDirectionalSplit(target.bbox, processed.binary, processed.width, splitSide);
+      effectiveAxis = resolved.axis;
+      effectiveRatio = resolved.ratio;
+    }
+
+    const splitPair = forceSplitBox(
+      target.bbox,
+      processed.binary,
+      processed.width,
+      effectiveRatio,
+      effectiveAxis
+    );
     if (!splitPair) return;
 
-    // Order halves in reading order (RTL: rightmost box is first, leftmost is second)
-    const orderedHalves = direction === 'rtl' ? [splitPair[1], splitPair[0]] : [splitPair[0], splitPair[1]];
+    // Order halves in reading order (vertical cut: right first in RTL; horizontal cut: top first)
+    const orderedHalves =
+      effectiveAxis === 'horizontal'
+        ? [splitPair[0], splitPair[1]]
+        : direction === 'rtl'
+          ? [splitPair[1], splitPair[0]]
+          : [splitPair[0], splitPair[1]];
     const fallbackPool = direction === 'rtl' ? DEFAULT_HEBREW_FALLBACK : DEFAULT_LATIN_FALLBACK;
     const secondChar = fallbackPool[(idx + 1) % fallbackPool.length] || '?';
 
@@ -1578,6 +1863,7 @@ export default function App() {
       .map((item, idx) => ({ item, idx }))
       .filter(({ item }) => idSet.has(item.id));
     if (matchedEntries.length < 2) return;
+    pushUndoSnapshot('merge-glyphs');
 
     const firstEntry = matchedEntries[0];
     const insertIdx = firstEntry.idx;
@@ -1609,14 +1895,37 @@ export default function App() {
       }
     }
 
-    const rasterCanvas =
+    const rawRasterCanvas =
       fontMode === 'raster' || targets.some((t) => isRasterGlyph(t))
         ? canvasFromImageElement(originalUpscaledImgRef.current)
         : null;
 
-    const mergedGlyph = rasterCanvas
+    let maskedRasterCanvas: HTMLCanvasElement | null = null;
+    if (rawRasterCanvas) {
+      const mCanvas = document.createElement('canvas');
+      mCanvas.width = rawRasterCanvas.width;
+      mCanvas.height = rawRasterCanvas.height;
+      const mCtx = mCanvas.getContext('2d', { willReadFrequently: true });
+      if (mCtx) {
+        mCtx.clearRect(0, 0, mCanvas.width, mCanvas.height);
+        for (const t of targets) {
+          const sx = Math.max(0, t.bbox.x);
+          const sy = Math.max(0, t.bbox.y);
+          const sw = Math.min(rawRasterCanvas.width - sx, t.bbox.width);
+          const sh = Math.min(rawRasterCanvas.height - sy, t.bbox.height);
+          if (sw > 0 && sh > 0) {
+            mCtx.drawImage(rawRasterCanvas, sx, sy, sw, sh, sx, sy, sw, sh);
+          }
+        }
+        maskedRasterCanvas = mCanvas;
+      } else {
+        maskedRasterCanvas = rawRasterCanvas;
+      }
+    }
+
+    const mergedGlyph = maskedRasterCanvas
       ? buildRasterGlyphFromBox({
-          sourceCanvas: rasterCanvas,
+          sourceCanvas: maskedRasterCanvas,
           bbox: mergedBox,
           rowBaselineY: avgBaseline,
           rowCapHeight: avgCapH,
@@ -1716,6 +2025,7 @@ export default function App() {
   };
 
   const handleBulkAssignSequence = (sequence: string) => {
+    pushUndoSnapshot('bulk-assign');
     const chars = Array.from(sequence);
     setGlyphs((prev) => {
       const next = prev.map((g, idx) => {
@@ -1756,6 +2066,7 @@ export default function App() {
   );
 
   const handleAutoSidebearings = () => {
+    pushUndoSnapshot('auto-sidebearings');
     setGlyphs((prev) => {
       const next = prev.map((g, idx) => {
         if (!g.enabled) return g;
@@ -1790,6 +2101,7 @@ export default function App() {
   };
 
   const handleAutoOptimizeSingleGlyphSpacing = (glyphId: string) => {
+    pushUndoSnapshot(`auto-spacing:${glyphId}`);
     setGlyphs((prev) => {
       const next = prev.map((g, idx) => {
         if (g.id !== glyphId) return g;
@@ -1852,6 +2164,211 @@ export default function App() {
     }
   }, [activeTab, glyphs.length, compiled, isCompiling, compileCurrentFont]);
 
+  const refreshMcpStatus = useCallback(async () => {
+    const bridge = window.glyphCraftDesktop;
+    if (bridge?.isDesktop && typeof bridge.getMcpStatus === 'function') {
+      try {
+        const st = await bridge.getMcpStatus();
+        setMcpStatus(st);
+        return;
+      } catch {
+        // Fallback to HTTP endpoint
+      }
+    }
+    try {
+      const res = await fetch('/api/mcp/status');
+      if (res.ok) {
+        const st = (await res.json()) as McpServerStatusSnapshot;
+        setMcpStatus(st);
+      }
+    } catch {
+      // ignore offline
+    }
+  }, []);
+
+  useEffect(() => {
+    mcpActionHandlerRef.current = (action: McpUiAction) => {
+      switch (action.type) {
+        case 'update_glyph':
+          handleUpdateGlyph(action.glyphId, action.patch);
+          break;
+        case 'batch_update_glyphs':
+          for (const u of action.updates) {
+            handleUpdateGlyph(u.glyphId, u.patch);
+          }
+          break;
+        case 'update_contours':
+          if (action.retraceSmooth) {
+            const target = glyphsRef.current.find((g) => g.id === action.glyphId);
+            const base = target?.customSmooth ?? smooth;
+            handleRetraceSingleGlyph(action.glyphId, { ...base, ...action.retraceSmooth });
+          } else {
+            handleUpdateGlyphContours(action.glyphId, action.contours);
+          }
+          break;
+        case 'merge_glyphs':
+          handleMergeGlyphs(action.glyphIds);
+          break;
+        case 'split_glyph':
+          handleSplitGlyph(action.glyphId, action.splitRatio, action.splitAxis, action.splitSide);
+          break;
+        case 'delete_glyphs':
+          handleDeleteGlyphs(action.glyphIds);
+          break;
+        case 'update_kerning_pairs': {
+          const map = new Map(
+            action.pairs.map((p) => [`${p.leftChar}::${p.rightChar}`, p.value])
+          );
+          setKerningPairs((prev) =>
+            prev.map((p) => {
+              const k = `${p.leftChar}::${p.rightChar}`;
+              if (!map.has(k)) return p;
+              const val = map.get(k)!;
+              return { ...p, value: val, kernedGap: p.rawGap + val };
+            })
+          );
+          setCompiled(null);
+          break;
+        }
+        case 'run_auto_kern':
+          if (typeof action.targetOpticalGap === 'number') {
+            setTargetOpticalGap(action.targetOpticalGap);
+            handleRunAutoKern(action.targetOpticalGap);
+          } else {
+            handleRunAutoKern();
+          }
+          break;
+        case 'optimize_sidebearings':
+          if (action.glyphId) {
+            handleAutoOptimizeSingleGlyphSpacing(action.glyphId);
+          } else {
+            handleAutoSidebearings();
+          }
+          break;
+        case 'update_project_settings': {
+          const p = action.patch;
+          if (p.projectName !== undefined) setCurrentProjectName(p.projectName);
+          if (p.direction !== undefined) setDirection(p.direction);
+          if (p.singleGlyphMode !== undefined) setSingleGlyphMode(p.singleGlyphMode);
+          if (p.fontMode !== undefined) setFontMode(p.fontMode);
+          if (p.rasterRemoveBg !== undefined) setRasterRemoveBg(p.rasterRemoveBg);
+          if (p.rasterBgTolerance !== undefined) setRasterBgTolerance(p.rasterBgTolerance);
+          if (p.targetOpticalGap !== undefined) setTargetOpticalGap(p.targetOpticalGap);
+          if (p.metadata) setMetadata((prev) => ({ ...prev, ...p.metadata }));
+          if (p.cleanup) setCleanup((prev) => ({ ...prev, ...p.cleanup }));
+          if (p.smooth) setSmooth((prev) => ({ ...prev, ...p.smooth }));
+          setCompiled(null);
+          break;
+        }
+        case 'navigate_ui':
+          if (action.activeTab) setActiveTab(action.activeTab);
+          if (action.editingGlyphId !== undefined) setEditingGlyphId(action.editingGlyphId);
+          break;
+        case 'compile_font':
+          void compileCurrentFont();
+          break;
+        case 'load_project_json':
+          try {
+            const parsed = parseGlyphCraftProjectJson(action.projectJson);
+            void applyLoadedGlyphCraftFile(parsed, action.filePath);
+          } catch (err) {
+            setProjectError(err instanceof Error ? err.message : 'שגיאה בטעינת פרויקט מ-MCP');
+          }
+          break;
+      }
+    };
+  });
+
+  useEffect(() => {
+    void refreshMcpStatus();
+    const bridge = window.glyphCraftDesktop;
+    const unsubDesktopMcp =
+      bridge?.isDesktop && typeof bridge.onMcpStatus === 'function'
+        ? bridge.onMcpStatus((st) => setMcpStatus(st))
+        : () => undefined;
+
+    let es: EventSource | null = null;
+    try {
+      es = new EventSource('/api/mcp/events');
+      es.addEventListener('status', (evt) => {
+        try {
+          setMcpStatus(JSON.parse((evt as MessageEvent).data) as McpServerStatusSnapshot);
+        } catch {
+          // ignore malformed status payload
+        }
+      });
+      es.addEventListener('action', (evt) => {
+        try {
+          const action = JSON.parse((evt as MessageEvent).data) as McpUiAction;
+          mcpActionHandlerRef.current(action);
+        } catch {
+          // ignore malformed action payload
+        }
+      });
+    } catch {
+      // ignore SSE setup errors
+    }
+
+    return () => {
+      unsubDesktopMcp();
+      if (es) es.close();
+    };
+  }, [refreshMcpStatus]);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      const payload: Record<string, unknown> = {
+        projectName: currentProjectName,
+        localFilePath: currentLocalFilePath,
+        activeTab,
+        editingGlyphId,
+        direction,
+        singleGlyphMode,
+        fontMode,
+        rasterRemoveBg,
+        rasterBgTolerance,
+        targetOpticalGap,
+        metadata,
+        cleanup,
+        smooth,
+        glyphs,
+        kerningPairs,
+        qaScore: compiled?.qaReport?.score ?? null,
+        compiledAt: compiled ? new Date().toISOString() : null,
+      };
+      if (lastSentSourceRef.current !== sourceDataUrl) {
+        lastSentSourceRef.current = sourceDataUrl;
+        payload.sourceDataUrl = sourceDataUrl;
+        payload.untouchedSourceDataUrl = untouchedSourceDataUrl;
+      }
+      void fetch('/api/mcp/state', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      }).catch(() => undefined);
+    }, 180);
+    return () => clearTimeout(timer);
+  }, [
+    currentProjectName,
+    currentLocalFilePath,
+    activeTab,
+    editingGlyphId,
+    direction,
+    singleGlyphMode,
+    fontMode,
+    rasterRemoveBg,
+    rasterBgTolerance,
+    targetOpticalGap,
+    metadata,
+    cleanup,
+    smooth,
+    glyphs,
+    kerningPairs,
+    compiled,
+    sourceDataUrl,
+    untouchedSourceDataUrl,
+  ]);
+
   const editingGlyphIndex = useMemo(
     () => (editingGlyphId ? glyphs.findIndex((g) => g.id === editingGlyphId) : -1),
     [glyphs, editingGlyphId]
@@ -1870,7 +2387,7 @@ export default function App() {
 
   return (
     <div
-      className="min-h-screen flex flex-col bg-[#FAFAFA] text-[#09090B]"
+      className="adobe-studio-shell min-h-screen flex flex-col bg-[#1e1e1e] text-[#e8e8e8]"
       onDragOver={(e) => {
         if (e.dataTransfer?.types?.includes('Files')) {
           e.preventDefault();
@@ -1897,45 +2414,83 @@ export default function App() {
           e.target.value = '';
         }}
       />
-      {/* Strict 3-Zone Top Bar Contract */}
-      <header className="bg-white border-b border-zinc-200 px-6 h-16 flex items-center justify-between gap-8 sticky top-0 z-30">
-        <a
-          href="#top"
-          onClick={(e) => {
-            e.preventDefault();
-            setActiveTab('upload');
-          }}
-          className="font-display text-lg font-bold tracking-tight text-zinc-950 whitespace-nowrap shrink-0"
-        >
-          GlyphCraft
-        </a>
+      {/* Adobe Illustrator Top Application Bar */}
+      <header className="bg-[#262626] border-b border-[#3f3f3f] px-3 h-11 flex items-center justify-between gap-4 sticky top-0 z-30 select-none">
+        <div className="flex items-center gap-3 min-w-0">
+          <a
+            href="#top"
+            onClick={(e) => {
+              e.preventDefault();
+              setActiveTab('upload');
+            }}
+            className="flex items-center gap-2 whitespace-nowrap shrink-0"
+            title="GlyphCraft Studio"
+          >
+            <span className="w-6 h-6 rounded-[4px] bg-[#0b2545] border border-[#2680eb] text-[#6cb0ff] font-display font-bold text-[11px] flex items-center justify-center tracking-tight">
+              Gc
+            </span>
+            <span className="font-display text-sm font-semibold tracking-tight text-[#f2f2f2]">
+              GlyphCraft
+            </span>
+          </a>
 
-        <nav className="hidden md:flex items-center gap-6 text-sm font-medium">
-          {navTabs.map((tab) => {
-            const isActive = activeTab === tab.id;
-            const isDone =
-              (tab.id === 'upload' && hasGlyphs && activeTab !== 'upload') ||
-              (tab.id === 'export' && Boolean(compiled) && activeTab !== 'export');
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setActiveTab(tab.id)}
-                className={`py-5 border-b-2 transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5 ${
-                  isActive
-                    ? 'border-[#2563EB] text-zinc-950 font-semibold'
-                    : 'border-transparent text-zinc-500 hover:text-zinc-900'
-                }`}
-              >
-                <span className="tabular-nums text-xs text-zinc-400">{tab.step}.</span>
-                <span>{tab.label}</span>
-                {isDone && <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0" />}
-              </button>
-            );
-          })}
-        </nav>
+          <div className="hidden lg:block h-4 w-px bg-[#444]" />
 
-        <div className="shrink-0">
+          {/* Workspace Stage Switcher */}
+          <nav className="hidden md:flex items-center gap-0.5 text-xs font-medium h-11">
+            {navTabs.map((tab) => {
+              const isActive = activeTab === tab.id;
+              const isDone =
+                (tab.id === 'upload' && hasGlyphs && activeTab !== 'upload') ||
+                (tab.id === 'export' && Boolean(compiled) && activeTab !== 'export');
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setActiveTab(tab.id)}
+                  className={`h-full px-3 border-b-2 transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5 ${
+                    isActive
+                      ? 'border-[#2680eb] bg-[#1e1e1e] text-[#ffffff] font-semibold'
+                      : 'border-transparent text-[#b8b8b8] hover:text-white hover:bg-[#323232]'
+                  }`}
+                >
+                  <span className="tabular-nums text-[10px] text-[#888]">{tab.step}</span>
+                  <span>{tab.label}</span>
+                  {isDone && <Check className="w-3 h-3 text-emerald-400 shrink-0" />}
+                </button>
+              );
+            })}
+          </nav>
+        </div>
+
+        <div className="flex items-center gap-1.5 shrink-0">
+          {/* Global Undo / Redo */}
+          <div className="flex items-center bg-[#1e1e1e] border border-[#3f3f3f] rounded-[3px] p-0.5">
+            <button
+              type="button"
+              disabled={undoStack.length === 0}
+              onClick={handleGlobalUndo}
+              title="בטל פעולה אחרונה (Ctrl+Z)"
+              aria-label="בטל פעולה (Ctrl+Z)"
+              className="px-2 py-1 text-[#d4d4d4] hover:text-white hover:bg-[#383838] rounded-[2px] disabled:opacity-30 transition-colors flex items-center gap-1"
+            >
+              <Undo2 className="w-3.5 h-3.5" />
+              <span className="hidden xl:inline text-[11px]">ביטול</span>
+            </button>
+            <div className="h-3.5 w-px bg-[#3f3f3f]" />
+            <button
+              type="button"
+              disabled={redoStack.length === 0}
+              onClick={handleGlobalRedo}
+              title="בצע מחדש (Ctrl+Shift+Z / Ctrl+Y)"
+              aria-label="בצע מחדש (Ctrl+Shift+Z)"
+              className="px-2 py-1 text-[#d4d4d4] hover:text-white hover:bg-[#383838] rounded-[2px] disabled:opacity-30 transition-colors flex items-center gap-1"
+            >
+              <Redo2 className="w-3.5 h-3.5" />
+              <span className="hidden xl:inline text-[11px]">חזרה</span>
+            </button>
+          </div>
+
           <button
             type="button"
             disabled={!hasGlyphs || isCompiling}
@@ -1945,22 +2500,197 @@ export default function App() {
                 compileCurrentFont();
               }
             }}
-            className="px-4 py-2 text-xs font-semibold bg-[#09090B] hover:bg-zinc-800 text-white rounded-lg transition-colors disabled:opacity-40 whitespace-nowrap shrink-0"
+            className="adobe-btn-primary px-3 py-1 text-xs font-semibold whitespace-nowrap shrink-0 flex items-center gap-1.5"
           >
-            {isCompiling ? 'מקמפל פונט...' : 'ייצוא והורדת פונט'}
+            <Download className="w-3.5 h-3.5" />
+            <span>{isCompiling ? 'מקמפל...' : 'ייצוא פונט'}</span>
           </button>
         </div>
       </header>
 
+      {/* Adobe Options / Control Bar */}
+      <section className="bg-[#2c2c2c] border-b border-[#3f3f3f] px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+        <div className="flex items-center gap-2.5 min-w-0 flex-wrap">
+          <label className="flex items-center gap-1.5 min-w-0">
+            <span className="text-[11px] text-[#a3a3a3] whitespace-nowrap">פרויקט:</span>
+            <input
+              type="text"
+              value={currentProjectName}
+              onChange={(e) => setCurrentProjectName(e.target.value)}
+              maxLength={120}
+              aria-label="שם הפרויקט"
+              className="adobe-input text-xs font-medium px-2 py-0.5 w-40 sm:w-52"
+            />
+          </label>
+          <div className="hidden sm:flex items-center gap-2 text-[11px] text-[#a3a3a3] tabular-nums">
+            <span>
+              {currentProjectId
+                ? 'שמור בענן'
+                : currentLocalFileName
+                  ? currentLocalFileName
+                  : 'טיוטה מקומית'}
+            </span>
+            {fontMode === 'raster' && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span className="text-[#6cb0ff] font-medium">מצב תמונה מקורית</span>
+              </>
+            )}
+          </div>
+        </div>
+
+        <div className="flex items-center gap-1.5 flex-wrap">
+          {projectNotice && !isProjectsModalOpen && (
+            <div className="flex items-center gap-1 text-[11px] text-emerald-300 font-medium px-1.5">
+              <span>{projectNotice}</span>
+              <button
+                type="button"
+                onClick={() => setProjectNotice(null)}
+                className="text-emerald-300/70 hover:text-emerald-200"
+                aria-label="סגור הודעה"
+              >
+                <X className="w-3 h-3" />
+              </button>
+            </div>
+          )}
+          {projectError && !isProjectsModalOpen && (
+            <div className="flex items-center gap-1 text-[11px] text-red-300 font-medium px-1.5">
+              <span>{projectError}</span>
+              <button
+                type="button"
+                onClick={() => setProjectError(null)}
+                className="text-red-300/70 hover:text-red-200"
+                aria-label="סגור שגיאה"
+              >
+                <X className="w-3 h-3" />
+              </button>
+            </div>
+          )}
+
+          <button
+            type="button"
+            onClick={() => void handleOpenLocalProjectFile()}
+            className="adobe-btn px-2.5 py-1 text-[11px] font-medium flex items-center gap-1 whitespace-nowrap"
+            title="פתח פרויקט שמור במחשב (.glyphcraft)"
+          >
+            <Upload className="w-3 h-3 text-[#b8b8b8]" />
+            <span>פתיחה</span>
+          </button>
+
+          <button
+            type="button"
+            disabled={!hasGlyphs && !sourceDataUrl}
+            onClick={() => void handleSaveLocalProjectFile()}
+            className="adobe-btn px-2.5 py-1 text-[11px] font-medium flex items-center gap-1 whitespace-nowrap"
+            title="שמור את הפרויקט במחשב כקובץ .glyphcraft"
+          >
+            <Save className="w-3 h-3 text-[#6cb0ff]" />
+            <span>שמירה (.glyphcraft)</span>
+          </button>
+
+          {user ? (
+            <button
+              type="button"
+              disabled={isSavingProject || !hasGlyphs}
+              onClick={() => void handleSaveCloudProject()}
+              className="adobe-btn-primary px-2.5 py-1 text-[11px] font-medium flex items-center gap-1 whitespace-nowrap"
+            >
+              <Save className="w-3 h-3" />
+              <span>
+                {isSavingProject
+                  ? 'שומר...'
+                  : currentProjectId
+                    ? 'שמור שינויים'
+                    : 'שמור בענן'}
+              </span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              disabled={!authReady}
+              onClick={() => void handleSignInGoogle()}
+              className="adobe-btn px-2.5 py-1 text-[11px] font-medium flex items-center gap-1 whitespace-nowrap"
+            >
+              <LogIn className="w-3 h-3 text-[#b8b8b8]" />
+              <span>התחברות</span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={() => {
+              setProjectError(null);
+              setProjectNotice(null);
+              setIsProjectsModalOpen(true);
+            }}
+            className="adobe-btn px-2.5 py-1 text-[11px] font-medium flex items-center gap-1 whitespace-nowrap"
+          >
+            <FolderOpen className="w-3 h-3 text-[#b8b8b8]" />
+            <span className="tabular-nums">
+              פרויקטים{user ? ` (${savedProjects.length})` : ''}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              void refreshMcpStatus();
+              setIsMcpModalOpen(true);
+            }}
+            className={`px-2.5 py-1 text-[11px] font-medium rounded-[3px] border transition-colors flex items-center gap-1 whitespace-nowrap ${
+              mcpStatus?.running !== false
+                ? 'border-[#2680eb]/60 bg-[#1473e6]/20 hover:bg-[#1473e6]/30 text-[#89c4ff]'
+                : 'border-[#4a4a4a] bg-[#323232] hover:bg-[#404040] text-[#d4d4d4]'
+            }`}
+            title="חיבור שרת MCP מובנה לעבודה רציפה עם Claude"
+          >
+            <Plug className="w-3 h-3" />
+            <span>MCP</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setIsUpdaterModalOpen(true)}
+            className={`px-2.5 py-1 text-[11px] font-medium rounded-[3px] border transition-colors flex items-center gap-1 whitespace-nowrap ${
+              desktopUpdater?.status === 'available' || desktopUpdater?.status === 'downloaded'
+                ? 'border-emerald-500/60 bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300'
+                : 'border-[#4a4a4a] bg-[#323232] hover:bg-[#404040] text-[#d4d4d4]'
+            }`}
+            title="עדכוני תוכנה אוטומטיים מ-GitHub"
+          >
+            {desktopUpdater?.status === 'available' || desktopUpdater?.status === 'downloaded' ? (
+              <Download className="w-3 h-3 text-emerald-400" />
+            ) : (
+              <RefreshCw
+                className={`w-3 h-3 text-[#b8b8b8] ${
+                  desktopUpdater?.status === 'checking' || desktopUpdater?.status === 'downloading'
+                    ? 'animate-spin'
+                    : ''
+                }`}
+              />
+            )}
+            <span className="tabular-nums">
+              {desktopUpdater?.status === 'downloaded'
+                ? `התקן v${desktopUpdater.availableVersion}`
+                : desktopUpdater?.status === 'available'
+                  ? `עדכון v${desktopUpdater.availableVersion}`
+                  : `v${desktopUpdater?.currentVersion || '1.4.0'}`}
+            </span>
+          </button>
+        </div>
+      </section>
+
       {/* Mobile Tab Switcher */}
-      <div className="md:hidden bg-white border-b border-zinc-200 px-4 py-2 flex items-center gap-1.5 overflow-x-auto">
+      <div className="md:hidden bg-[#252525] border-b border-[#3f3f3f] px-3 py-1.5 flex items-center gap-1 overflow-x-auto">
         {navTabs.map((tab) => (
           <button
             key={tab.id}
             type="button"
             onClick={() => setActiveTab(tab.id)}
-            className={`px-3 py-1.5 text-xs font-medium rounded-md whitespace-nowrap shrink-0 ${
-              activeTab === tab.id ? 'bg-zinc-900 text-white' : 'text-zinc-600 bg-zinc-100'
+            className={`px-2.5 py-1 text-xs font-medium rounded-[3px] whitespace-nowrap shrink-0 ${
+              activeTab === tab.id
+                ? 'bg-[#1473e6] text-white'
+                : 'text-[#b8b8b8] bg-[#323232]'
             }`}
           >
             {tab.step}. {tab.label}
@@ -1968,184 +2698,143 @@ export default function App() {
         ))}
       </div>
 
-      {/* Main Workspace */}
-      <main className="flex-1 w-full max-w-[1440px] mx-auto px-4 sm:px-6 py-5 space-y-4">
-        {/* Compact Active Project Bar */}
-        <section className="bg-white border border-zinc-200 rounded-xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0 flex-wrap">
-            <label className="flex items-center gap-2 min-w-0">
-              <span className="text-xs text-zinc-500 whitespace-nowrap">פרויקט:</span>
-              <input
-                type="text"
-                value={currentProjectName}
-                onChange={(e) => setCurrentProjectName(e.target.value)}
-                maxLength={120}
-                aria-label="שם הפרויקט"
-                className="text-sm font-semibold text-zinc-900 bg-zinc-50 border border-zinc-200 rounded-lg px-2.5 py-1 w-44 sm:w-56 focus:outline-none focus:border-[#2563EB]"
-              />
-            </label>
-            <div className="hidden sm:flex items-center gap-2 text-xs text-zinc-500 tabular-nums">
-              <span>
-                {currentProjectId
-                  ? 'שמור בענן'
-                  : currentLocalFileName
-                    ? `קובץ: ${currentLocalFileName}`
-                    : 'טיוטה מקומית'}
-              </span>
-              {hasGlyphs && (
-                <>
-                  <span aria-hidden="true">·</span>
-                  <span>{glyphs.filter((g) => g.enabled).length} תווים פעילים</span>
-                </>
-              )}
-              {fontMode === 'raster' && (
-                <>
-                  <span aria-hidden="true">·</span>
-                  <span className="text-[#1D4ED8] font-medium">מצב תמונה מקורית</span>
-                </>
-              )}
+      {/* Adobe Workspace Body: Thin Vertical Tool Rail + Pasteboard */}
+      <div className="flex-1 flex min-h-0">
+        {/* Classic Vertical Adobe Illustrator Tool Rail */}
+        <aside
+          aria-label="סרגל כלים"
+          className="hidden sm:flex flex-col items-center gap-1 w-11 shrink-0 bg-[#262626] border-l border-[#3f3f3f] py-2 select-none"
+        >
+          <button
+            type="button"
+            onClick={() => setActiveTab('upload')}
+            title="תמונה, ניקוי, חיתוך ומחק"
+            className={`w-8 h-8 rounded-[3px] flex items-center justify-center transition-colors ${
+              activeTab === 'upload'
+                ? 'bg-[#1473e6] text-white'
+                : 'text-[#c4c4c4] hover:bg-[#383838] hover:text-white'
+            }`}
+          >
+            <ImageIcon className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('glyphs')}
+            title="בחירת אותיות וצורות (V)"
+            className={`w-8 h-8 rounded-[3px] flex items-center justify-center transition-colors ${
+              activeTab === 'glyphs'
+                ? 'bg-[#1473e6] text-white'
+                : 'text-[#c4c4c4] hover:bg-[#383838] hover:text-white'
+            }`}
+          >
+            <MousePointer2 className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            disabled={!hasGlyphs}
+            onClick={() => {
+              if (glyphs[0]) setEditingGlyphId(editingGlyphId ?? glyphs[0].id);
+            }}
+            title="עורך וקטור ונקודות עיגון (עט/צורה)"
+            className="w-8 h-8 rounded-[3px] flex items-center justify-center text-[#c4c4c4] hover:bg-[#383838] hover:text-white disabled:opacity-30 transition-colors"
+          >
+            <PenTool className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('kerning')}
+            title="ריווח צדדים וקרנינג אופטי"
+            className={`w-8 h-8 rounded-[3px] flex items-center justify-center transition-colors ${
+              activeTab === 'kerning'
+                ? 'bg-[#1473e6] text-white'
+                : 'text-[#c4c4c4] hover:bg-[#383838] hover:text-white'
+            }`}
+          >
+            <AlignHorizontalSpaceAround className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('preview')}
+            title="בדיקה חיה של הפונט"
+            className={`w-8 h-8 rounded-[3px] flex items-center justify-center transition-colors ${
+              activeTab === 'preview'
+                ? 'bg-[#1473e6] text-white'
+                : 'text-[#c4c4c4] hover:bg-[#383838] hover:text-white'
+            }`}
+          >
+            <Type className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('export')}
+            title="שכבות, מטא-דאטה וייצוא"
+            className={`w-8 h-8 rounded-[3px] flex items-center justify-center transition-colors ${
+              activeTab === 'export'
+                ? 'bg-[#1473e6] text-white'
+                : 'text-[#c4c4c4] hover:bg-[#383838] hover:text-white'
+            }`}
+          >
+            <Layers className="w-4 h-4" />
+          </button>
+
+          <div className="w-6 h-px bg-[#444] my-1.5" />
+
+          <button
+            type="button"
+            disabled={!hasGlyphs || isRecognizingAi}
+            onClick={() => void handleRunAiRecognize()}
+            title="זיהוי אוטומטי חכם של כל התווים"
+            className="w-8 h-8 rounded-[3px] flex items-center justify-center text-[#89c4ff] hover:bg-[#383838] disabled:opacity-30 transition-colors"
+          >
+            <Sparkles className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            disabled={!hasGlyphs}
+            onClick={() => setActiveTab('preview')}
+            title="תצוגה מקדימה"
+            className="w-8 h-8 rounded-[3px] flex items-center justify-center text-[#c4c4c4] hover:bg-[#383838] hover:text-white disabled:opacity-30 transition-colors"
+          >
+            <Eye className="w-4 h-4" />
+          </button>
+
+          <div className="w-6 h-px bg-[#444] my-1.5" />
+
+          <button
+            type="button"
+            disabled={undoStack.length === 0}
+            onClick={handleGlobalUndo}
+            title="בטל פעולה (Ctrl+Z)"
+            className="w-8 h-8 rounded-[3px] flex items-center justify-center text-[#c4c4c4] hover:bg-[#383838] hover:text-white disabled:opacity-30 transition-colors"
+          >
+            <Undo2 className="w-3.5 h-3.5" />
+          </button>
+          <button
+            type="button"
+            disabled={redoStack.length === 0}
+            onClick={handleGlobalRedo}
+            title="בצע מחדש (Ctrl+Shift+Z)"
+            className="w-8 h-8 rounded-[3px] flex items-center justify-center text-[#c4c4c4] hover:bg-[#383838] hover:text-white disabled:opacity-30 transition-colors"
+          >
+            <Redo2 className="w-3.5 h-3.5" />
+          </button>
+        </aside>
+
+        {/* Main Adobe Pasteboard */}
+        <main className="adobe-pasteboard flex-1 min-w-0 w-full px-3 sm:px-5 py-4 space-y-3 overflow-y-auto">
+          {processError && (
+            <div className="bg-red-50 border border-red-200 rounded-[4px] px-4 py-2.5 text-sm text-red-800 flex items-center justify-between gap-3">
+              <span>{processError}</span>
+              <button
+                type="button"
+                onClick={() => setProcessError(null)}
+                className="text-red-700 hover:text-red-900"
+                aria-label="סגור שגיאה"
+              >
+                <X className="w-4 h-4" />
+              </button>
             </div>
-          </div>
-
-          <div className="flex items-center gap-2 flex-wrap">
-            {projectNotice && !isProjectsModalOpen && (
-              <div className="flex items-center gap-1.5 text-xs text-emerald-700 font-medium px-2">
-                <span>{projectNotice}</span>
-                <button
-                  type="button"
-                  onClick={() => setProjectNotice(null)}
-                  className="text-emerald-700/70 hover:text-emerald-900"
-                  aria-label="סגור הודעה"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            )}
-            {projectError && !isProjectsModalOpen && (
-              <div className="flex items-center gap-1.5 text-xs text-red-700 font-medium px-2">
-                <span>{projectError}</span>
-                <button
-                  type="button"
-                  onClick={() => setProjectError(null)}
-                  className="text-red-700/70 hover:text-red-900"
-                  aria-label="סגור שגיאה"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            )}
-
-            <button
-              type="button"
-              onClick={() => void handleOpenLocalProjectFile()}
-              className="px-3 py-1.5 text-xs font-medium border border-zinc-300 bg-white hover:bg-zinc-50 text-zinc-800 rounded-lg transition-colors flex items-center gap-1.5 whitespace-nowrap"
-              title="פתח פרויקט שמור במחשב (.glyphcraft)"
-            >
-              <Upload className="w-3.5 h-3.5 text-zinc-600" />
-              <span>פתח פרויקט</span>
-            </button>
-
-            <button
-              type="button"
-              disabled={!hasGlyphs && !sourceDataUrl}
-              onClick={() => void handleSaveLocalProjectFile()}
-              className="px-3 py-1.5 text-xs font-semibold border border-zinc-900 bg-zinc-900 hover:bg-zinc-800 text-white rounded-lg transition-colors flex items-center gap-1.5 disabled:opacity-40 whitespace-nowrap"
-              title="שמור את הפרויקט במחשב כקובץ .glyphcraft"
-            >
-              <Download className="w-3.5 h-3.5" />
-              <span>שמור (.glyphcraft)</span>
-            </button>
-
-            {user ? (
-              <button
-                type="button"
-                disabled={isSavingProject || !hasGlyphs}
-                onClick={() => void handleSaveCloudProject()}
-                className="px-3.5 py-1.5 text-xs font-semibold bg-[#2563EB] hover:bg-[#1D4ED8] text-white rounded-lg transition-colors flex items-center gap-1.5 disabled:opacity-40 whitespace-nowrap"
-              >
-                <Save className="w-3.5 h-3.5" />
-                <span>
-                  {isSavingProject
-                    ? 'שומר...'
-                    : currentProjectId
-                      ? 'שמור שינויים'
-                      : 'שמור בענן'}
-                </span>
-              </button>
-            ) : (
-              <button
-                type="button"
-                disabled={!authReady}
-                onClick={() => void handleSignInGoogle()}
-                className="px-3.5 py-1.5 text-xs font-medium border border-zinc-300 bg-white hover:bg-zinc-50 text-zinc-800 rounded-lg transition-colors flex items-center gap-1.5 disabled:opacity-40 whitespace-nowrap"
-              >
-                <LogIn className="w-3.5 h-3.5 text-zinc-600" />
-                <span>התחבר לשמירה</span>
-              </button>
-            )}
-
-            <button
-              type="button"
-              onClick={() => {
-                setProjectError(null);
-                setProjectNotice(null);
-                setIsProjectsModalOpen(true);
-              }}
-              className="px-3.5 py-1.5 text-xs font-medium border border-zinc-300 bg-white hover:bg-zinc-50 text-zinc-800 rounded-lg transition-colors flex items-center gap-1.5 whitespace-nowrap"
-            >
-              <FolderOpen className="w-3.5 h-3.5 text-zinc-600" />
-              <span className="tabular-nums">
-                פרויקטים שמורים{user ? ` (${savedProjects.length})` : ''}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setIsUpdaterModalOpen(true)}
-              className={`px-3 py-1.5 text-xs font-medium border rounded-lg transition-colors flex items-center gap-1.5 whitespace-nowrap ${
-                desktopUpdater?.status === 'available' || desktopUpdater?.status === 'downloaded'
-                  ? 'border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-emerald-800'
-                  : 'border-zinc-300 bg-white hover:bg-zinc-50 text-zinc-800'
-              }`}
-              title="עדכוני תוכנה אוטומטיים מ-GitHub"
-            >
-              {desktopUpdater?.status === 'available' || desktopUpdater?.status === 'downloaded' ? (
-                <Download className="w-3.5 h-3.5 text-emerald-600" />
-              ) : (
-                <RefreshCw
-                  className={`w-3.5 h-3.5 text-zinc-600 ${
-                    desktopUpdater?.status === 'checking' || desktopUpdater?.status === 'downloading'
-                      ? 'animate-spin'
-                      : ''
-                  }`}
-                />
-              )}
-              <span className="tabular-nums">
-                {desktopUpdater?.status === 'downloaded'
-                  ? `מוכן להתקנה (v${desktopUpdater.availableVersion})`
-                  : desktopUpdater?.status === 'available'
-                    ? `עדכון זמין (v${desktopUpdater.availableVersion})`
-                    : desktopUpdater?.currentVersion
-                      ? `עדכונים v${desktopUpdater.currentVersion}`
-                      : 'עדכונים (GitHub)'}
-              </span>
-            </button>
-          </div>
-        </section>
-
-        {processError && (
-          <div className="bg-red-50 border border-red-200 rounded-xl px-4 py-3 text-sm text-red-800 flex items-center justify-between gap-3">
-            <span>{processError}</span>
-            <button
-              type="button"
-              onClick={() => setProcessError(null)}
-              className="text-red-700 hover:text-red-900"
-              aria-label="סגור שגיאה"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-        )}
+          )}
 
         {activeTab === 'upload' && (
           <StageUploadAndClean
@@ -2182,6 +2871,7 @@ export default function App() {
             onRunAiRecognize={handleRunAiRecognize}
             onGoToGlyphEditor={() => setActiveTab('glyphs')}
             onSelectGlyph={(id) => setEditingGlyphId(id)}
+            onSplitGlyph={handleSplitGlyph}
             onMergeGlyphs={handleMergeGlyphs}
             onDeleteGlyphs={handleDeleteGlyphs}
             onApplyErasedSourceImage={handleApplyErasedSourceImage}
@@ -2279,7 +2969,30 @@ export default function App() {
             onGoToUpload={() => setActiveTab('upload')}
           />
         )}
-      </main>
+        </main>
+      </div>
+
+      {/* Adobe Illustrator Compact Status Bar */}
+      <footer className="bg-[#262626] border-t border-[#3f3f3f] px-3 h-7 flex items-center justify-between gap-4 text-[11px] text-[#a3a3a3] tabular-nums select-none shrink-0">
+        <div className="flex items-center gap-3 min-w-0 truncate">
+          <span>
+            {hasGlyphs
+              ? `${glyphs.filter((g) => g.enabled).length} / ${glyphs.length} תווים פעילים`
+              : 'לא נטענה תמונה'}
+          </span>
+          <span className="text-[#525252]">|</span>
+          <span>{fontMode === 'raster' ? 'תמונה מקורית' : 'וקטור (OTF/TTF)'}</span>
+          <span className="text-[#525252]">|</span>
+          <span>{direction === 'rtl' ? 'RTL עברית' : 'LTR אנגלית'}</span>
+        </div>
+        <div className="flex items-center gap-3 shrink-0">
+          <span className="hidden sm:inline">
+            Ctrl+Z ביטול ({undoStack.length}) · Ctrl+Shift+Z חזרה ({redoStack.length})
+          </span>
+          <span className="text-[#525252] hidden sm:inline">|</span>
+          <span>GlyphCraft v{desktopUpdater?.currentVersion || '1.4.0'}</span>
+        </div>
+      </footer>
 
       {/* Interactive Per-Glyph Contour, Split/Merge & Baseline Modal */}
       {editingGlyph && (
@@ -2290,11 +3003,16 @@ export default function App() {
           globalSmooth={smooth}
           hasPrev={editingGlyphIndex > 0}
           hasNext={editingGlyphIndex < glyphs.length - 1}
-          canSplitGlyph={editingGlyph.bbox.width >= 8}
+          canSplitGlyph={editingGlyph.bbox.width >= 8 || editingGlyph.bbox.height >= 8}
           canMergeNext={editingGlyphIndex >= 0 && editingGlyphIndex < glyphs.length - 1}
           recommendedSplitRatio={
             processed
-              ? findBestSplitRatio(editingGlyph.bbox, processed.binary, processed.width)
+              ? findBestSplitRatio(editingGlyph.bbox, processed.binary, processed.width, 'vertical')
+              : 0.5
+          }
+          recommendedHorizontalSplitRatio={
+            processed
+              ? findBestSplitRatio(editingGlyph.bbox, processed.binary, processed.width, 'horizontal')
               : 0.5
           }
           onPrev={() => {
@@ -2355,6 +3073,22 @@ export default function App() {
         desktopState={desktopUpdater}
         onDesktopStateChange={setDesktopUpdater}
         onClose={() => setIsUpdaterModalOpen(false)}
+      />
+
+      <McpConnectModal
+        isOpen={isMcpModalOpen}
+        status={mcpStatus}
+        onRefreshStatus={() => void refreshMcpStatus()}
+        onUpdateDesktopConfig={
+          window.glyphCraftDesktop?.isDesktop &&
+          typeof window.glyphCraftDesktop.setMcpConfig === 'function'
+            ? async (patch) => {
+                const next = await window.glyphCraftDesktop!.setMcpConfig(patch);
+                setMcpStatus(next);
+              }
+            : undefined
+        }
+        onClose={() => setIsMcpModalOpen(false)}
       />
     </div>
   );

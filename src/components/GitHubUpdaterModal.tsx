@@ -194,7 +194,7 @@ export const GitHubUpdaterModal: React.FC<GitHubUpdaterModalProps> = ({
             <div>
               <div className="text-xs text-zinc-500">גרסה מותקנת כעת</div>
               <div className="text-base font-bold text-zinc-950 font-mono tabular-nums mt-0.5">
-                v{desktopState?.currentVersion || import.meta.env.VITE_APP_VERSION || '1.2.0'}
+                v{desktopState?.currentVersion || import.meta.env.VITE_APP_VERSION || '1.4.0'}
               </div>
             </div>
             <div className="text-left text-xs text-zinc-600">

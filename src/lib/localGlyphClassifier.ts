@@ -32,6 +32,8 @@ function drawSvgPathToCtx(ctx: CanvasRenderingContext2D, d: string): void {
   ctx.beginPath();
   let i = 0;
   let cmd = '';
+  let cx = 0;
+  let cy = 0;
   while (i < tokens.length) {
     const t = tokens[i];
     if (/^[a-zA-Z]$/.test(t)) {
@@ -43,31 +45,34 @@ function drawSvgPathToCtx(ctx: CanvasRenderingContext2D, d: string): void {
       }
     }
     if (cmd === 'M') {
-      ctx.moveTo(Number(tokens[i++]), Number(tokens[i++]));
+      cx = Number(tokens[i++]);
+      cy = Number(tokens[i++]);
+      ctx.moveTo(cx, cy);
       cmd = 'L';
     } else if (cmd === 'L') {
-      ctx.lineTo(Number(tokens[i++]), Number(tokens[i++]));
+      cx = Number(tokens[i++]);
+      cy = Number(tokens[i++]);
+      ctx.lineTo(cx, cy);
     } else if (cmd === 'H') {
-      // Unlikely after abs/unshort, fallback ignored
-      i++;
+      cx = Number(tokens[i++]);
+      ctx.lineTo(cx, cy);
     } else if (cmd === 'V') {
-      i++;
+      cy = Number(tokens[i++]);
+      ctx.lineTo(cx, cy);
     } else if (cmd === 'C') {
-      ctx.bezierCurveTo(
-        Number(tokens[i++]),
-        Number(tokens[i++]),
-        Number(tokens[i++]),
-        Number(tokens[i++]),
-        Number(tokens[i++]),
-        Number(tokens[i++])
-      );
+      const x1 = Number(tokens[i++]);
+      const y1 = Number(tokens[i++]);
+      const x2 = Number(tokens[i++]);
+      const y2 = Number(tokens[i++]);
+      cx = Number(tokens[i++]);
+      cy = Number(tokens[i++]);
+      ctx.bezierCurveTo(x1, y1, x2, y2, cx, cy);
     } else if (cmd === 'Q') {
-      ctx.quadraticCurveTo(
-        Number(tokens[i++]),
-        Number(tokens[i++]),
-        Number(tokens[i++]),
-        Number(tokens[i++])
-      );
+      const x1 = Number(tokens[i++]);
+      const y1 = Number(tokens[i++]);
+      cx = Number(tokens[i++]);
+      cy = Number(tokens[i++]);
+      ctx.quadraticCurveTo(x1, y1, cx, cy);
     } else {
       i++;
     }
@@ -110,7 +115,7 @@ function extractDescriptorFromCanvas(
   const bh = maxY - minY + 1;
   const aspect = aspectOverride ?? bw / Math.max(1, bh);
 
-  // Normalize cropped ink box into 24x24 with padding & light 3x3 blur
+  // Normalize cropped ink box into 24x24 with padding & light blur
   const norm = document.createElement('canvas');
   norm.width = GRID;
   norm.height = GRID;
@@ -205,21 +210,26 @@ function getTemplatesForChar(ch: string): ShapeDescriptor[] {
   return list;
 }
 
-function extractDescriptorForGlyph(glyph: ExtractedGlyph): ShapeDescriptor | null {
-  if (typeof document === 'undefined') return null;
+function extractDescriptorsForGlyph(glyph: ExtractedGlyph): ShapeDescriptor[] {
+  if (typeof document === 'undefined') return [];
 
-  const canvas = document.createElement('canvas');
-  canvas.width = 64;
-  canvas.height = 64;
-  const ctx = canvas.getContext('2d', { willReadFrequently: true });
-  if (!ctx) return null;
+  const baseCanvas = document.createElement('canvas');
+  baseCanvas.width = 64;
+  baseCanvas.height = 64;
+  const ctx = baseCanvas.getContext('2d', { willReadFrequently: true });
+  if (!ctx) return [];
+
+  let hasDescender = false;
+  let hasAscender = false;
+  let multiPart = false;
+  let aspectOverride: number | undefined;
 
   if (!glyph.smoothSvgPath.trim()) {
-    if (!glyph.rasterMask) return null;
+    if (!glyph.rasterMask) return [];
     const { cols, rows } = glyph.rasterMask;
     const cw = Math.max(1, glyph.bbox.width);
     const ch = Math.max(1, glyph.bbox.height);
-    const scale = Math.min(52 / cw, 52 / ch);
+    const scale = Math.min(48 / cw, 48 / ch);
     const dw = cw * scale;
     const dh = ch * scale;
     const ox = (64 - dw) * 0.5;
@@ -238,40 +248,62 @@ function extractDescriptorForGlyph(glyph: ExtractedGlyph): ShapeDescriptor | nul
     }
 
     const rf = glyph.rasterFrame;
-    const hasDescender = Boolean(rf && rf.minY < -75);
-    const hasAscender = Boolean(rf && rf.maxY > 770);
-    return extractDescriptorFromCanvas(canvas, hasDescender, hasAscender, false, cw / ch);
+    hasDescender = Boolean(rf && rf.minY < -75);
+    hasAscender = Boolean(rf && rf.maxY > 770);
+    aspectOverride = cw / ch;
+  } else {
+    const bounds = measureSvgPathBounds(glyph.smoothSvgPath);
+    if (!bounds.valid) return [];
+
+    const bw = Math.max(1, bounds.maxX - bounds.minX);
+    const bh = Math.max(1, bounds.maxY - bounds.minY);
+    const scale = Math.min(48 / bw, 48 / bh);
+
+    ctx.clearRect(0, 0, 64, 64);
+    ctx.save();
+    ctx.translate(32 - (bounds.minX + bw * 0.5) * scale, 32 - (bounds.minY + bh * 0.5) * scale);
+    ctx.scale(scale, scale);
+    ctx.fillStyle = '#000000';
+    drawSvgPathToCtx(ctx, glyph.smoothSvgPath);
+    ctx.fill('evenodd');
+    ctx.restore();
+
+    const fontBounds = glyph.fontPathD ? measureSvgPathBounds(glyph.fontPathD) : null;
+    hasDescender = Boolean(fontBounds && fontBounds.valid && fontBounds.minY < -75);
+    hasAscender = Boolean(fontBounds && fontBounds.valid && fontBounds.maxY > 770);
+    multiPart = glyph.contours.filter((c) => c.enabled).length >= 2;
+    aspectOverride = bw / Math.max(1, bh);
   }
 
-  const bounds = measureSvgPathBounds(glyph.smoothSvgPath);
-  if (!bounds.valid) return null;
-
-  const bw = Math.max(1, bounds.maxX - bounds.minX);
-  const bh = Math.max(1, bounds.maxY - bounds.minY);
-
-  const scale = Math.min(52 / bw, 52 / bh);
-  ctx.clearRect(0, 0, 64, 64);
-  ctx.save();
-  ctx.translate(32 - (bounds.minX + bw * 0.5) * scale, 32 - (bounds.minY + bh * 0.5) * scale);
-  ctx.scale(scale, scale);
-  ctx.fillStyle = '#000000';
-  drawSvgPathToCtx(ctx, glyph.smoothSvgPath);
-  ctx.fill('evenodd');
-  ctx.restore();
-
-  const fontBounds = glyph.fontPathD ? measureSvgPathBounds(glyph.fontPathD) : null;
-  const hasDescender = Boolean(fontBounds && fontBounds.valid && fontBounds.minY < -75);
-  const hasAscender = Boolean(fontBounds && fontBounds.valid && fontBounds.maxY > 770);
-  const enabledContours = glyph.contours.filter((c) => c.enabled);
-  const multiPart = enabledContours.length >= 2;
-
-  return extractDescriptorFromCanvas(
-    canvas,
+  const primary = extractDescriptorFromCanvas(
+    baseCanvas,
     hasDescender,
     hasAscender,
     multiPart,
-    bw / Math.max(1, bh)
+    aspectOverride
   );
+  if (!primary) return [];
+
+  // Add slight angle variants (-10°, +10°) so tilted/scattered glyphs anywhere on the page still match accurately
+  const variants: ShapeDescriptor[] = [primary];
+  const rotCanvas = document.createElement('canvas');
+  rotCanvas.width = 64;
+  rotCanvas.height = 64;
+  const rctx = rotCanvas.getContext('2d', { willReadFrequently: true });
+  if (rctx) {
+    for (const deg of [-10, 10]) {
+      rctx.clearRect(0, 0, 64, 64);
+      rctx.save();
+      rctx.translate(32, 32);
+      rctx.rotate((deg * Math.PI) / 180);
+      rctx.drawImage(baseCanvas, -32, -32);
+      rctx.restore();
+      const v = extractDescriptorFromCanvas(rotCanvas, hasDescender, hasAscender, multiPart);
+      if (v) variants.push(v);
+    }
+  }
+
+  return variants;
 }
 
 function dot(a: Float32Array, b: Float32Array): number {
@@ -280,7 +312,12 @@ function dot(a: Float32Array, b: Float32Array): number {
   return s;
 }
 
-function scorePair(g: ShapeDescriptor, t: ShapeDescriptor, ch: string): number {
+function scorePair(
+  g: ShapeDescriptor,
+  t: ShapeDescriptor,
+  ch: string,
+  trustBaselineMetrics: boolean
+): number {
   const gridSim = dot(g.grid, t.grid);
   const xSim = dot(g.xProj, t.xProj);
   const ySim = dot(g.yProj, t.yProj);
@@ -288,11 +325,17 @@ function scorePair(g: ShapeDescriptor, t: ShapeDescriptor, ch: string): number {
   const aspectScore = Math.max(0, 1 - aspectRatioDiff * 0.85);
 
   let bonus = 0;
-  if (g.hasDescender && DESCENDER_CHARS.has(ch)) bonus += 0.14;
-  else if (!g.hasDescender && DESCENDER_CHARS.has(ch)) bonus -= 0.08;
+  if (trustBaselineMetrics) {
+    if (g.hasDescender && DESCENDER_CHARS.has(ch)) bonus += 0.14;
+    else if (!g.hasDescender && DESCENDER_CHARS.has(ch)) bonus -= 0.07;
 
-  if (g.hasAscender && ASCENDER_CHARS.has(ch)) bonus += 0.16;
-  else if (g.hasAscender && !ASCENDER_CHARS.has(ch)) bonus -= 0.1;
+    if (g.hasAscender && ASCENDER_CHARS.has(ch)) bonus += 0.16;
+    else if (g.hasAscender && !ASCENDER_CHARS.has(ch)) bonus -= 0.09;
+  } else {
+    // Unaligned/scattered layout: only apply gentle shape-only hints, never penalize
+    if (g.hasAscender && ASCENDER_CHARS.has(ch)) bonus += 0.05;
+    if (g.hasDescender && DESCENDER_CHARS.has(ch)) bonus += 0.04;
+  }
 
   if (g.aspect < 0.45 && NARROW_CHARS.has(ch)) bonus += 0.08;
   if (g.multiPart && MULTI_PART_CHARS.has(ch)) bonus += 0.05;
@@ -307,9 +350,26 @@ export interface LocalRecognitionHit {
 }
 
 /**
- * Shape-based offline classifier for extracted glyphs.
- * Matches each glyph by normalized visual geometry & vertical metrics instead of array order,
- * so deleting or merging glyphs never corrupts the remaining characters.
+ * Checks whether glyphs sit in coherent horizontal rows (reliable baseline)
+ * vs scattered at arbitrary X/Y coordinates across the canvas.
+ */
+function detectAlignedRowsLayout(glyphs: ExtractedGlyph[]): boolean {
+  if (glyphs.length < 4) return false;
+  const baselineGroups = new Map<number, number>();
+  for (const g of glyphs) {
+    const key = Math.round(g.rowBaselineY / 18);
+    baselineGroups.set(key, (baselineGroups.get(key) ?? 0) + 1);
+  }
+  let alignedCount = 0;
+  for (const count of baselineGroups.values()) {
+    if (count >= 3) alignedCount += count;
+  }
+  return alignedCount / glyphs.length >= 0.6;
+}
+
+/**
+ * Position-independent shape-based offline classifier for extracted glyphs.
+ * Recognizes characters accurately regardless of where they are placed or rotated on the image.
  */
 export function recognizeGlyphsLocally(
   glyphs: ExtractedGlyph[],
@@ -318,13 +378,15 @@ export function recognizeGlyphsLocally(
 ): LocalRecognitionHit[] {
   if (glyphs.length === 0) return [];
 
+  const isAlignedLayout = detectAlignedRowsLayout(glyphs);
+
   const pool =
     direction === 'rtl'
       ? glyphs.length > HEBREW_SET.length
-        ? [...HEBREW_SET, ...DIGITS]
+        ? [...HEBREW_SET, ...DIGITS, '.', ',', '?', '!', '-', '"', "'"]
         : HEBREW_SET
       : glyphs.length > LATIN_UPPER.length
-        ? [...LATIN_UPPER, ...DIGITS]
+        ? [...LATIN_UPPER, ...DIGITS, '.', ',', '?', '!', '-', '"', "'"]
         : LATIN_UPPER;
 
   // Characters already locked manually by the user shouldn't be reassigned to other auto glyphs
@@ -339,32 +401,31 @@ export function recognizeGlyphsLocally(
   const candidateChars = pool.filter((ch) => !lockedChars.has(ch));
   const activePool = candidateChars.length >= targetGlyphs.length ? candidateChars : pool;
 
-  const descriptors = new Map<string, ShapeDescriptor>();
+  const descriptorMap = new Map<string, ShapeDescriptor[]>();
   for (const g of targetGlyphs) {
-    const desc = extractDescriptorForGlyph(g);
-    if (desc) descriptors.set(g.id, desc);
+    const descs = extractDescriptorsForGlyph(g);
+    if (descs.length > 0) descriptorMap.set(g.id, descs);
   }
 
-  // Compute full similarity matrix
+  // Compute full similarity matrix purely by shape (rotation-tolerant)
   const candidates: Array<{ glyphId: string; char: string; score: number }> = [];
   for (let gi = 0; gi < targetGlyphs.length; gi++) {
     const g = targetGlyphs[gi];
-    const desc = descriptors.get(g.id);
-    if (!desc) continue;
-    const expectedPoolIdx = Math.round((gi / Math.max(1, targetGlyphs.length - 1)) * (activePool.length - 1));
+    const descs = descriptorMap.get(g.id);
+    if (!descs) continue;
 
     for (let ci = 0; ci < activePool.length; ci++) {
       const ch = activePool[ci];
       const templates = getTemplatesForChar(ch);
       let bestSim = -1;
       for (const tpl of templates) {
-        const s = scorePair(desc, tpl, ch);
-        if (s > bestSim) bestSim = s;
+        for (let di = 0; di < descs.length; di++) {
+          const anglePenalty = di === 0 ? 0 : 0.015;
+          const s = scorePair(descs[di], tpl, ch, isAlignedLayout) - anglePenalty;
+          if (s > bestSim) bestSim = s;
+        }
       }
-      // Subtle reading-order prior only to break close visual ties (e.g. ו vs ז vs ן)
-      const distRatio = Math.abs(ci - expectedPoolIdx) / Math.max(1, activePool.length);
-      const orderTieBreaker = Math.max(0, 0.035 * (1 - distRatio * 2.5));
-      candidates.push({ glyphId: g.id, char: ch, score: bestSim + orderTieBreaker });
+      candidates.push({ glyphId: g.id, char: ch, score: bestSim });
     }
   }
 
@@ -374,7 +435,7 @@ export function recognizeGlyphsLocally(
   const usedChars = new Set<string>();
   const hits: LocalRecognitionHit[] = [];
 
-  // First pass: one-to-one highest shape similarity matching
+  // First pass: one-to-one highest shape similarity matching (completely position-independent)
   for (const cand of candidates) {
     if (assignedGlyphs.has(cand.glyphId) || usedChars.has(cand.char)) continue;
     assignedGlyphs.add(cand.glyphId);
@@ -382,7 +443,7 @@ export function recognizeGlyphsLocally(
     hits.push({
       id: cand.glyphId,
       char: cand.char,
-      confidence: cand.score >= 0.62 ? 'high' : cand.score >= 0.45 ? 'medium' : 'low',
+      confidence: cand.score >= 0.62 ? 'high' : cand.score >= 0.44 ? 'medium' : 'low',
     });
   }
 

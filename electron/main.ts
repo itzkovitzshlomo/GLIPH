@@ -8,6 +8,7 @@ import { Readable } from 'stream';
 import { pipeline } from 'stream/promises';
 import { compileAllFontFormats } from '../server/fontCompiler.ts';
 import { recognizeAnnotatedGlyphs } from '../server/geminiVision.ts';
+import { attachMcpRoutes, McpWorkspaceHub } from '../server/mcpServer.ts';
 
 type UpdaterStatus =
   | 'idle'
@@ -62,9 +63,18 @@ interface GitHubReleaseResponse {
 
 let mainWindow: BrowserWindow | null = null;
 let httpServer: http.Server | null = null;
+let mcpHttpServer: http.Server | null = null;
 let pendingAssetDownloadUrl: string | null = null;
 let updaterInitialized = false;
 let pendingOpenProjectPath: string | null = null;
+
+interface McpConfig {
+  enabled: boolean;
+  port: number;
+}
+
+const DEFAULT_MCP_PORT = 47831;
+const mcpHub = new McpWorkspaceHub();
 
 function extractProjectPathFromArgv(argv: string[]): string | null {
   for (const arg of argv.slice(1)) {
@@ -143,7 +153,7 @@ function readPackageMetadata(): { version: string; defaultRepo: string } {
 
     return { version, defaultRepo };
   } catch {
-    return { version: app.getVersion() || '1.2.0', defaultRepo: '' };
+    return { version: app.getVersion() || '1.4.0', defaultRepo: '' };
   }
 }
 
@@ -713,6 +723,140 @@ function registerProjectFileIpc(): void {
   });
 }
 
+function getMcpConfigPath(): string {
+  return path.join(app.getPath('userData'), 'mcp-config.json');
+}
+
+function loadMcpConfig(): McpConfig {
+  try {
+    const cfgPath = getMcpConfigPath();
+    if (fs.existsSync(cfgPath)) {
+      const parsed = JSON.parse(fs.readFileSync(cfgPath, 'utf8')) as Partial<McpConfig>;
+      const port = Number(parsed.port);
+      return {
+        enabled: parsed.enabled !== false,
+        port: Number.isInteger(port) && port >= 1024 && port <= 65535 ? port : DEFAULT_MCP_PORT,
+      };
+    }
+  } catch {
+    // ignore malformed config
+  }
+  return { enabled: true, port: DEFAULT_MCP_PORT };
+}
+
+function saveMcpConfig(cfg: McpConfig): void {
+  try {
+    const cfgPath = getMcpConfigPath();
+    fs.mkdirSync(path.dirname(cfgPath), { recursive: true });
+    fs.writeFileSync(cfgPath, JSON.stringify(cfg, null, 2), 'utf8');
+  } catch (err) {
+    console.warn('Failed to persist MCP config:', err);
+  }
+}
+
+function resolveStdioScriptPath(): string {
+  const appRoot = resolveAppRoot();
+  const rawPath = path.join(appRoot, 'dist-electron', 'mcp-server.cjs');
+  const unpackedPath = rawPath.replace(/app\.asar([\\/])/i, 'app.asar.unpacked$1');
+  return fs.existsSync(unpackedPath) ? unpackedPath : rawPath;
+}
+
+let mcpConfig: McpConfig = loadMcpConfig();
+
+async function stopDedicatedMcpServer(): Promise<void> {
+  if (!mcpHttpServer) return;
+  const srv = mcpHttpServer;
+  mcpHttpServer = null;
+  await new Promise<void>((resolve) => {
+    srv.close(() => resolve());
+  });
+}
+
+async function listenOnFirstAvailablePort(
+  expressApp: express.Express,
+  startPort: number
+): Promise<{ srv: http.Server; port: number }> {
+  for (let offset = 0; offset < 20; offset++) {
+    const candidate = startPort + offset;
+    try {
+      const srv = await new Promise<http.Server>((resolve, reject) => {
+        const s = expressApp.listen(candidate, '127.0.0.1', () => resolve(s));
+        s.on('error', reject);
+      });
+      return { srv, port: candidate };
+    } catch {
+      // Try next port if candidate is busy
+    }
+  }
+  const srv = await new Promise<http.Server>((resolve, reject) => {
+    const s = expressApp.listen(0, '127.0.0.1', () => resolve(s));
+    s.on('error', reject);
+  });
+  const addr = srv.address();
+  const port = addr && typeof addr === 'object' ? addr.port : startPort;
+  return { srv, port };
+}
+
+async function startOrRestartDedicatedMcpServer(): Promise<void> {
+  await stopDedicatedMcpServer();
+  const stdioScriptPath = resolveStdioScriptPath();
+
+  if (!mcpConfig.enabled) {
+    mcpHub.setHostInfo({
+      isDesktop: true,
+      enabled: false,
+      running: false,
+      host: '127.0.0.1',
+      port: mcpConfig.port,
+      stdioScriptPath,
+      appExecPath: process.execPath,
+    });
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('mcp:status', mcpHub.getStatusSnapshot());
+    }
+    return;
+  }
+
+  const mcpExpress = express();
+  mcpExpress.use(express.json({ limit: '50mb' }));
+  attachMcpRoutes(mcpExpress, mcpHub, { exposeUiSyncRoutes: true });
+
+  const { srv, port } = await listenOnFirstAvailablePort(mcpExpress, mcpConfig.port);
+  mcpHttpServer = srv;
+  mcpHub.setHostInfo({
+    isDesktop: true,
+    enabled: true,
+    running: true,
+    host: '127.0.0.1',
+    port,
+    stdioScriptPath,
+    appExecPath: process.execPath,
+  });
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('mcp:status', mcpHub.getStatusSnapshot());
+  }
+}
+
+function registerMcpIpc(): void {
+  ipcMain.handle('mcp:get-status', () => {
+    return mcpHub.getStatusSnapshot();
+  });
+
+  ipcMain.handle('mcp:set-config', async (_event, patch?: { enabled?: boolean; port?: number }) => {
+    if (patch && typeof patch.enabled === 'boolean') {
+      mcpConfig.enabled = patch.enabled;
+    }
+    if (patch && typeof patch.port === 'number' && Number.isInteger(patch.port)) {
+      if (patch.port >= 1024 && patch.port <= 65535) {
+        mcpConfig.port = patch.port;
+      }
+    }
+    saveMcpConfig(mcpConfig);
+    await startOrRestartDedicatedMcpServer();
+    return mcpHub.getStatusSnapshot();
+  });
+}
+
 async function startEmbeddedServer(): Promise<number> {
   const expressApp = express();
   expressApp.use(express.json({ limit: '50mb' }));
@@ -762,6 +906,8 @@ async function startEmbeddedServer(): Promise<number> {
       res.status(500).json({ error: message });
     }
   });
+
+  attachMcpRoutes(expressApp, mcpHub, { exposeUiSyncRoutes: true });
 
   const appRoot = resolveAppRoot();
   const distDir = path.join(appRoot, 'dist');
@@ -872,6 +1018,8 @@ if (!gotSingleInstanceLock) {
     setupAutoUpdaterEvents();
     registerUpdaterIpc();
     registerProjectFileIpc();
+    registerMcpIpc();
+    await startOrRestartDedicatedMcpServer();
     const port = await startEmbeddedServer();
     await createWindow(port);
 
@@ -898,6 +1046,10 @@ if (!gotSingleInstanceLock) {
     if (httpServer) {
       httpServer.close();
       httpServer = null;
+    }
+    if (mcpHttpServer) {
+      mcpHttpServer.close();
+      mcpHttpServer = null;
     }
   });
 }

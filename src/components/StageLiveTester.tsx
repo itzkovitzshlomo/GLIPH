@@ -248,7 +248,7 @@ export const StageLiveTester: React.FC<StageLiveTesterProps> = ({
             letterSpacing: `${letterSpacing}px`,
             lineHeight,
           }}
-          className="w-full bg-transparent text-zinc-950 focus:outline-none resize-y min-h-[220px]"
+          className="adobe-artboard w-full rounded-[4px] border border-[#525252] p-4 focus:outline-none focus:border-[#2680eb] resize-y min-h-[220px]"
         />
       </div>
 
@@ -272,7 +272,7 @@ export const StageLiveTester: React.FC<StageLiveTesterProps> = ({
                 style={{
                   fontFamily: liveFontFamily ? `'${liveFontFamily}', sans-serif` : 'inherit',
                 }}
-                className="w-12 h-12 rounded-lg border border-zinc-200 hover:border-[#2563EB] hover:bg-blue-50/40 text-2xl text-zinc-900 flex items-center justify-center transition-colors"
+                className="adobe-artboard w-12 h-12 rounded-[4px] border border-[#525252] hover:border-[#2680eb] text-2xl flex items-center justify-center transition-colors"
                 title={g.char}
               >
                 {g.char}

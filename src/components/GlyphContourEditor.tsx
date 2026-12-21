@@ -30,6 +30,16 @@ import {
   ArrowRight,
   MoveHorizontal,
   ChevronDown,
+  Redo2,
+  RotateCw,
+  FlipHorizontal2,
+  FlipVertical2,
+  Move,
+  Grid3X3,
+  Minimize2,
+  Maximize2,
+  Wand2,
+  CornerDownRight,
 } from 'lucide-react';
 import {
   addAnchorPointAtPosition,
@@ -39,14 +49,20 @@ import {
   measureSvgPathBounds,
   moveAnchorPointInContours,
   moveBezierHandleInContours,
+  simplifyContours,
   toggleAnchorCurveTypeInContours,
+  toggleAnchorSmoothCorner,
+  transformContours,
 } from '../lib/vectorSmoother';
+import type { SplitAxis, SplitDirection } from '../lib/glyphExtractor';
 import type { ExtractedGlyph, GlyphContour, VectorSmoothSettings } from '../types/font';
 
 type OutlineTool =
+  | 'selectGlyph'
   | 'moveNode'
   | 'addAnchor'
   | 'deleteAnchor'
+  | 'convertAnchor'
   | 'toggle'
   | 'deleteContour'
   | 'split';
@@ -70,6 +86,11 @@ type ActiveNodeDrag =
     }
   | {
       kind: 'erase';
+    }
+  | {
+      kind: 'moveGlyph';
+      startX: number;
+      startY: number;
     };
 
 type ActiveMetricsDrag =
@@ -102,6 +123,7 @@ interface GlyphContourEditorProps {
   canSplitGlyph: boolean;
   canMergeNext: boolean;
   recommendedSplitRatio: number;
+  recommendedHorizontalSplitRatio?: number;
   onPrev: () => void;
   onNext: () => void;
   onClose: () => void;
@@ -112,7 +134,12 @@ interface GlyphContourEditorProps {
   onRetraceSingleGlyph: (glyphId: string, customSmooth: VectorSmoothSettings) => void;
   onApplySmoothToAll: (smooth: VectorSmoothSettings) => void;
   onRemoveSmallContours: (glyphId: string) => void;
-  onSplitGlyph: (glyphId: string, splitRatio?: number) => void;
+  onSplitGlyph: (
+    glyphId: string,
+    splitRatio?: number,
+    splitAxis?: SplitAxis,
+    splitSide?: SplitDirection
+  ) => void;
   onMergeWithNext: (glyphId: string) => void;
   onAutoOptimizeGlyphSpacing?: (glyphId: string) => void;
 }
@@ -127,6 +154,7 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
   canSplitGlyph,
   canMergeNext,
   recommendedSplitRatio,
+  recommendedHorizontalSplitRatio = 0.5,
   onPrev,
   onNext,
   onClose,
@@ -156,9 +184,13 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
   const [hoveredContourId, setHoveredContourId] = useState<string | null>(null);
   const [splitPercent, setSplitPercent] = useState(50);
   const [showHandles, setShowHandles] = useState(true);
+  const [showGrid, setShowGrid] = useState(true);
+  const [snapToGrid, setSnapToGrid] = useState(false);
   const [anchorBrushPct, setAnchorBrushPct] = useState(6);
   const [cursorSvgPos, setCursorSvgPos] = useState<{ x: number; y: number } | null>(null);
   const [contourHistory, setContourHistory] = useState<GlyphContour[][]>([]);
+  const [contourRedoHistory, setContourRedoHistory] = useState<GlyphContour[][]>([]);
+  const [manualSplitAxis, setManualSplitAxis] = useState<SplitAxis>('vertical');
   const [manualSplitRatio, setManualSplitRatio] = useState(recommendedSplitRatio);
   const [contextSampleText, setContextSampleText] = useState('');
   const [showAdvancedSmooth, setShowAdvancedSmooth] = useState(false);
@@ -175,6 +207,7 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
   const splitGuideActive = outlineTool === 'split';
 
   useEffect(() => {
+    setManualSplitAxis('vertical');
     setManualSplitRatio(recommendedSplitRatio);
     setOutlineTool((prev) => (prev === 'split' ? 'moveNode' : prev));
     setContourHistory([]);
@@ -258,6 +291,7 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
   const pushContourUndoAndApply = useCallback(
     (nextContours: GlyphContour[]) => {
       setContourHistory((prev) => [...prev.slice(-29), glyph.contours]);
+      setContourRedoHistory([]);
       onUpdateContours(glyph.id, nextContours);
     },
     [glyph.contours, glyph.id, onUpdateContours]
@@ -267,10 +301,36 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
     setContourHistory((prev) => {
       if (prev.length === 0) return prev;
       const last = prev[prev.length - 1];
+      setContourRedoHistory((r) => [...r.slice(-29), glyph.contours]);
       onUpdateContours(glyph.id, last);
       return prev.slice(0, -1);
     });
-  }, [glyph.id, onUpdateContours]);
+  }, [glyph.contours, glyph.id, onUpdateContours]);
+
+  const handleRedoContours = useCallback(() => {
+    setContourRedoHistory((prev) => {
+      if (prev.length === 0) return prev;
+      const next = prev[prev.length - 1];
+      setContourHistory((h) => [...h.slice(-29), glyph.contours]);
+      onUpdateContours(glyph.id, next);
+      return prev.slice(0, -1);
+    });
+  }, [glyph.contours, glyph.id, onUpdateContours]);
+
+  const applyContourTransform = useCallback(
+    (options: Parameters<typeof transformContours>[1]) => {
+      if (glyph.contours.length === 0) return;
+      const next = transformContours(glyph.contours, options);
+      pushContourUndoAndApply(next);
+    },
+    [glyph.contours, pushContourUndoAndApply]
+  );
+
+  const handleSimplifyGlyphContours = useCallback(() => {
+    if (glyph.contours.length === 0) return;
+    const next = simplifyContours(glyph.contours, 1.8);
+    pushContourUndoAndApply(next);
+  }, [glyph.contours, pushContourUndoAndApply]);
 
   const nudgeSelectedAnchor = useCallback(
     (dx: number, dy: number) => {
@@ -331,16 +391,104 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [canvasMode, glyph.id, glyph.leftSideBearing, glyph.verticalOffset, effectiveRightSideBearing, onUpdateGlyph]);
 
-  // Keyboard precision nudging & undo inside Illustrator outline mode
+  // Keyboard precision nudging, Undo/Redo (Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y) & Illustrator shortcuts
   useEffect(() => {
     if (canvasMode !== 'outlines') return;
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
-      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT')) return;
 
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
-        e.preventDefault();
-        handleUndoContours();
+      const mod = e.ctrlKey || e.metaKey;
+      if (mod) {
+        const isZ = e.code === 'KeyZ' || e.key.toLowerCase() === 'z';
+        const isY = e.code === 'KeyY' || e.key.toLowerCase() === 'y';
+        if (isZ && e.shiftKey) {
+          e.preventDefault();
+          handleRedoContours();
+          return;
+        }
+        if (isZ) {
+          e.preventDefault();
+          handleUndoContours();
+          return;
+        }
+        if (isY) {
+          e.preventDefault();
+          handleRedoContours();
+          return;
+        }
+        if (e.code === 'Equal' || e.key === '+') {
+          e.preventDefault();
+          setOutlineZoom((z) => Math.min(4, Number((z + 0.5).toFixed(1))));
+          return;
+        }
+        if (e.code === 'Minus' || e.key === '-') {
+          e.preventDefault();
+          setOutlineZoom((z) => Math.max(1, Number((z - 0.5).toFixed(1))));
+          return;
+        }
+        if (e.code === 'Digit0' || e.key === '0') {
+          e.preventDefault();
+          setOutlineZoom(1);
+          return;
+        }
+      }
+
+      // Classic Adobe Illustrator single-key tool shortcuts (via e.code so Hebrew layout works!)
+      if (!mod && !e.altKey) {
+        if (e.code === 'KeyV') {
+          setOutlineTool('selectGlyph');
+          return;
+        }
+        if (e.code === 'KeyA') {
+          setOutlineTool('moveNode');
+          return;
+        }
+        if (e.code === 'KeyP') {
+          setOutlineTool('addAnchor');
+          return;
+        }
+        if (e.code === 'KeyC' && e.shiftKey) {
+          setOutlineTool('convertAnchor');
+          return;
+        }
+        if (e.code === 'KeyC') {
+          setOutlineTool('split');
+          return;
+        }
+        if (e.code === 'KeyE' && e.shiftKey) {
+          setOutlineTool('deleteAnchor');
+          return;
+        }
+        if (e.code === 'KeyK') {
+          setOutlineTool('toggle');
+          return;
+        }
+        if (e.code === 'KeyR' && !e.shiftKey) {
+          applyContourTransform({ rotateDeg: 15 });
+          return;
+        }
+        if (e.code === 'KeyR' && e.shiftKey) {
+          applyContourTransform({ rotateDeg: -15 });
+          return;
+        }
+      }
+
+      if (outlineTool === 'selectGlyph') {
+        const step = e.shiftKey ? 5 : 1;
+        if (e.key === 'ArrowLeft') {
+          e.preventDefault();
+          applyContourTransform({ translateX: -step });
+        } else if (e.key === 'ArrowRight') {
+          e.preventDefault();
+          applyContourTransform({ translateX: step });
+        } else if (e.key === 'ArrowUp') {
+          e.preventDefault();
+          applyContourTransform({ translateY: -step });
+        } else if (e.key === 'ArrowDown') {
+          e.preventDefault();
+          applyContourTransform({ translateY: step });
+        }
         return;
       }
 
@@ -377,6 +525,8 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
     selectedAnchor,
     glyph.contours,
     handleUndoContours,
+    handleRedoContours,
+    applyContourTransform,
     nudgeSelectedAnchor,
     pushContourUndoAndApply,
   ]);
@@ -464,6 +614,42 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
   const handleOutlinePointerDown = (e: React.PointerEvent<SVGSVGElement>) => {
     const pt = getOutlineSvgPoint(e);
     if (!pt) return;
+
+    if (outlineTool === 'selectGlyph') {
+      e.preventDefault();
+      e.currentTarget.setPointerCapture(e.pointerId);
+      dragBaselineContoursRef.current = glyph.contours;
+      workingContoursRef.current = glyph.contours;
+      didMutateDuringDragRef.current = false;
+      activeNodeDragRef.current = {
+        kind: 'moveGlyph',
+        startX: pt.x,
+        startY: pt.y,
+      };
+      return;
+    }
+
+    if (outlineTool === 'convertAnchor') {
+      e.preventDefault();
+      const anchorHitThresh = Math.max(nodeRadius * 3.2, padW * 0.036);
+      let bestAnchor: { contourId: string; anchorIndex: number; d: number } | null = null;
+      for (const n of editableNodes) {
+        const d = Math.hypot(n.x - pt.x, n.y - pt.y);
+        if (d <= anchorHitThresh && (!bestAnchor || d < bestAnchor.d)) {
+          bestAnchor = { contourId: n.contourId, anchorIndex: n.anchorIndex, d };
+        }
+      }
+      if (bestAnchor) {
+        const next = toggleAnchorSmoothCorner(
+          glyph.contours,
+          bestAnchor.contourId,
+          bestAnchor.anchorIndex
+        );
+        pushContourUndoAndApply(next);
+        setSelectedAnchor({ contourId: bestAnchor.contourId, anchorIndex: bestAnchor.anchorIndex });
+      }
+      return;
+    }
 
     if (outlineTool === 'deleteAnchor') {
       e.preventDefault();
@@ -588,13 +774,40 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
       return;
     }
 
+    if (drag.kind === 'moveGlyph' && dragBaselineContoursRef.current) {
+      let dx = pt.x - drag.startX;
+      let dy = pt.y - drag.startY;
+      if (snapToGrid) {
+        const gStep = Math.max(1, Math.round(padW / 24));
+        dx = Math.round(dx / gStep) * gStep;
+        dy = Math.round(dy / gStep) * gStep;
+      }
+      if (Math.abs(dx) > 0.01 || Math.abs(dy) > 0.01) {
+        const next = transformContours(dragBaselineContoursRef.current, {
+          translateX: dx,
+          translateY: dy,
+        });
+        workingContoursRef.current = next;
+        didMutateDuringDragRef.current = true;
+        onUpdateContours(glyph.id, next);
+      }
+      return;
+    }
+
     if (drag.kind === 'anchor') {
+      let targetX = pt.x;
+      let targetY = pt.y;
+      if (snapToGrid) {
+        const gStep = Math.max(1, Math.round(padW / 24));
+        targetX = Math.round(targetX / gStep) * gStep;
+        targetY = Math.round(targetY / gStep) * gStep;
+      }
       const next = moveAnchorPointInContours(
         workingContoursRef.current,
         drag.contourId,
         drag.anchorIndex,
-        pt.x,
-        pt.y,
+        targetX,
+        targetY,
         true
       );
       if (!contoursEqual(workingContoursRef.current, next)) {
@@ -968,54 +1181,84 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
         {/* Body Split */}
         <div className="flex-1 overflow-y-auto grid grid-cols-1 lg:grid-cols-[1fr_380px]">
           {/* Interactive Canvas */}
-          <div className="p-5 vector-grid-bg flex flex-col items-center justify-center relative min-h-[480px] border-b lg:border-b-0 lg:border-l border-zinc-200">
+          <div className="p-5 adobe-pasteboard flex flex-col items-center justify-center relative min-h-[480px] border-b lg:border-b-0 lg:border-l border-[#3f3f3f]">
             {canvasMode === 'outlines' && (
               <div className="w-full max-w-[540px] space-y-2.5">
                 {/* Illustrator-Style Outline Tool Switcher */}
-                <div className="flex flex-wrap items-center justify-between gap-2 bg-white border border-zinc-200 rounded-lg p-1.5 shadow-2xs">
+                <div className="flex flex-wrap items-center justify-between gap-2 bg-white border border-zinc-200 rounded-md p-1.5 shadow-2xs">
                   <div className="flex items-center gap-1 flex-wrap">
                     <button
                       type="button"
+                      onClick={() => setOutlineTool('selectGlyph')}
+                      title="כלי בחירה והזזת כל האות (V)"
+                      className={`px-2 py-1 text-[11px] font-medium rounded-[3px] flex items-center gap-1 transition-colors whitespace-nowrap ${
+                        outlineTool === 'selectGlyph'
+                          ? 'bg-[#1473e6] text-white'
+                          : 'text-zinc-700 hover:bg-zinc-100'
+                      }`}
+                    >
+                      <Move className="w-3.5 h-3.5" />
+                      <span>הזז אות (V)</span>
+                    </button>
+                    <button
+                      type="button"
                       onClick={() => setOutlineTool('moveNode')}
-                      className={`px-2.5 py-1 text-xs font-medium rounded-md flex items-center gap-1 transition-colors whitespace-nowrap ${
+                      title="בחירה ישירה - הזזת נקודות וידיות בזייה (A)"
+                      className={`px-2 py-1 text-[11px] font-medium rounded-[3px] flex items-center gap-1 transition-colors whitespace-nowrap ${
                         outlineTool === 'moveNode'
-                          ? 'bg-[#2563EB] text-white'
+                          ? 'bg-[#1473e6] text-white'
                           : 'text-zinc-700 hover:bg-zinc-100'
                       }`}
                     >
                       <MousePointer2 className="w-3.5 h-3.5" />
-                      <span>הזז נקודות</span>
+                      <span>נקודות (A)</span>
                     </button>
                     <button
                       type="button"
                       onClick={() => setOutlineTool('addAnchor')}
-                      className={`px-2.5 py-1 text-xs font-medium rounded-md flex items-center gap-1 transition-colors whitespace-nowrap ${
+                      title="הוסף נקודת עיגון על קו המתאר (P)"
+                      className={`px-2 py-1 text-[11px] font-medium rounded-[3px] flex items-center gap-1 transition-colors whitespace-nowrap ${
                         outlineTool === 'addAnchor'
-                          ? 'bg-[#2563EB] text-white'
+                          ? 'bg-[#1473e6] text-white'
                           : 'text-zinc-700 hover:bg-zinc-100'
                       }`}
                     >
                       <PlusCircle className="w-3.5 h-3.5" />
-                      <span>הוסף נקודה</span>
+                      <span>הוסף (P)</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setOutlineTool('convertAnchor')}
+                      title="המר נקודת פינה ↔ עקומה חלקה (Shift+C)"
+                      className={`px-2 py-1 text-[11px] font-medium rounded-[3px] flex items-center gap-1 transition-colors whitespace-nowrap ${
+                        outlineTool === 'convertAnchor'
+                          ? 'bg-[#1473e6] text-white'
+                          : 'text-zinc-700 hover:bg-zinc-100'
+                      }`}
+                    >
+                      <CornerDownRight className="w-3.5 h-3.5" />
+                      <span>המר פינה</span>
                     </button>
                     <button
                       type="button"
                       onClick={() => setOutlineTool('deleteAnchor')}
-                      className={`px-2.5 py-1 text-xs font-medium rounded-md flex items-center gap-1 transition-colors whitespace-nowrap ${
+                      title="מחק נקודות עיגון במברשת (Shift+E)"
+                      className={`px-2 py-1 text-[11px] font-medium rounded-[3px] flex items-center gap-1 transition-colors whitespace-nowrap ${
                         outlineTool === 'deleteAnchor'
                           ? 'bg-red-600 text-white'
                           : 'text-zinc-700 hover:bg-zinc-100'
                       }`}
                     >
                       <Eraser className="w-3.5 h-3.5" />
-                      <span>מחק נקודות</span>
+                      <span>מחק נק׳</span>
                     </button>
                     <button
                       type="button"
                       onClick={() => setOutlineTool('toggle')}
-                      className={`px-2.5 py-1 text-xs font-medium rounded-md flex items-center gap-1 transition-colors whitespace-nowrap ${
+                      title="הסתר/הצג מסלול (K)"
+                      className={`px-2 py-1 text-[11px] font-medium rounded-[3px] flex items-center gap-1 transition-colors whitespace-nowrap ${
                         outlineTool === 'toggle'
-                          ? 'bg-zinc-900 text-white'
+                          ? 'bg-[#1473e6] text-white'
                           : 'text-zinc-700 hover:bg-zinc-100'
                       }`}
                     >
@@ -1025,7 +1268,8 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
                     <button
                       type="button"
                       onClick={() => setOutlineTool('deleteContour')}
-                      className={`px-2.5 py-1 text-xs font-medium rounded-md flex items-center gap-1 transition-colors whitespace-nowrap ${
+                      title="מחק צורה/מסלול"
+                      className={`px-2 py-1 text-[11px] font-medium rounded-[3px] flex items-center gap-1 transition-colors whitespace-nowrap ${
                         outlineTool === 'deleteContour'
                           ? 'bg-red-600 text-white'
                           : 'text-zinc-700 hover:bg-zinc-100'
@@ -1036,27 +1280,131 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
                     </button>
                   </div>
 
-                  {contourHistory.length > 0 && (
+                  <div className="flex items-center gap-1">
                     <button
                       type="button"
+                      disabled={contourHistory.length === 0}
                       onClick={handleUndoContours}
-                      className="px-2.5 py-1 text-xs font-medium border border-zinc-300 bg-white hover:bg-zinc-50 text-zinc-800 rounded-md flex items-center gap-1"
+                      title="בטל שינוי (Ctrl+Z)"
+                      className="px-2 py-1 text-[11px] font-medium border border-zinc-300 bg-white hover:bg-zinc-50 text-zinc-800 rounded-[3px] flex items-center gap-1 disabled:opacity-35"
                     >
-                      <Undo2 className="w-3.5 h-3.5" />
+                      <Undo2 className="w-3 h-3" />
                       <span>בטל</span>
                     </button>
-                  )}
+                    <button
+                      type="button"
+                      disabled={contourRedoHistory.length === 0}
+                      onClick={handleRedoContours}
+                      title="בצע מחדש (Ctrl+Shift+Z)"
+                      className="px-2 py-1 text-[11px] font-medium border border-zinc-300 bg-white hover:bg-zinc-50 text-zinc-800 rounded-[3px] flex items-center gap-1 disabled:opacity-35"
+                    >
+                      <Redo2 className="w-3 h-3" />
+                      <span>חזרה</span>
+                    </button>
+                  </div>
                 </div>
 
-                {/* Zoom & Handles Bar */}
-                <div className="flex flex-wrap items-center justify-between gap-2 bg-white/95 border border-zinc-200 rounded-lg px-2.5 py-1.5 text-xs">
+                {/* Adobe Transform & Pathfinder Strip (Rotate, Flip, Scale, Simplify) */}
+                <div className="flex flex-wrap items-center justify-between gap-1.5 bg-white border border-zinc-200 rounded-md px-2 py-1.5 text-[11px]">
+                  <div className="flex items-center gap-1 flex-wrap">
+                    <button
+                      type="button"
+                      onClick={() => applyContourTransform({ rotateDeg: -90 })}
+                      title="סובב 90° שמאלה"
+                      className="px-1.5 py-0.5 rounded-[3px] border border-zinc-200 hover:bg-zinc-100 flex items-center gap-0.5"
+                    >
+                      <RotateCcw className="w-3 h-3" />
+                      <span className="tabular-nums">90°</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => applyContourTransform({ rotateDeg: -5 })}
+                      title="סובב 5° שמאלה"
+                      className="px-1.5 py-0.5 rounded-[3px] border border-zinc-200 hover:bg-zinc-100 tabular-nums"
+                    >
+                      -5°
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => applyContourTransform({ rotateDeg: 5 })}
+                      title="סובב 5° ימינה"
+                      className="px-1.5 py-0.5 rounded-[3px] border border-zinc-200 hover:bg-zinc-100 tabular-nums"
+                    >
+                      +5°
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => applyContourTransform({ rotateDeg: 90 })}
+                      title="סובב 90° ימינה"
+                      className="px-1.5 py-0.5 rounded-[3px] border border-zinc-200 hover:bg-zinc-100 flex items-center gap-0.5"
+                    >
+                      <RotateCw className="w-3 h-3" />
+                      <span className="tabular-nums">90°</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => applyContourTransform({ flipH: true })}
+                      title="היפוך אופקי (מראה)"
+                      className="p-1 rounded-[3px] border border-zinc-200 hover:bg-zinc-100"
+                    >
+                      <FlipHorizontal2 className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => applyContourTransform({ flipV: true })}
+                      title="היפוך אנכי"
+                      className="p-1 rounded-[3px] border border-zinc-200 hover:bg-zinc-100"
+                    >
+                      <FlipVertical2 className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => applyContourTransform({ scaleX: 0.92, scaleY: 0.92 })}
+                      title="הקטן ב-8%"
+                      className="p-1 rounded-[3px] border border-zinc-200 hover:bg-zinc-100"
+                    >
+                      <Minimize2 className="w-3 h-3" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => applyContourTransform({ scaleX: 1.08, scaleY: 1.08 })}
+                      title="הגדל ב-8%"
+                      className="p-1 rounded-[3px] border border-zinc-200 hover:bg-zinc-100"
+                    >
+                      <Maximize2 className="w-3 h-3" />
+                    </button>
+                  </div>
+
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={handleSimplifyGlyphContours}
+                      title="פשט קווי מתאר והפחת נקודות מיותרות (Path → Simplify)"
+                      className="px-2 py-0.5 rounded-[3px] border border-zinc-200 hover:bg-zinc-100 flex items-center gap-1 font-medium"
+                    >
+                      <Wand2 className="w-3 h-3 text-[#6cb0ff]" />
+                      <span>פשט נתיב</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onRemoveSmallContours(glyph.id)}
+                      title="נקה חלקיקים/נקודות רעש זעירים"
+                      className="px-2 py-0.5 rounded-[3px] border border-zinc-200 hover:bg-zinc-100"
+                    >
+                      נקה לכלוך
+                    </button>
+                  </div>
+                </div>
+
+                {/* Zoom, Grid & Handles Bar */}
+                <div className="flex flex-wrap items-center justify-between gap-2 bg-white border border-zinc-200 rounded-md px-2.5 py-1.5 text-xs">
                   <div className="flex items-center gap-1">
                     <button
                       type="button"
                       onClick={() => setOutlineZoom((z) => Math.max(1, Number((z - 0.5).toFixed(1))))}
                       disabled={outlineZoom <= 1}
                       className="p-1 rounded hover:bg-zinc-100 disabled:opacity-35"
-                      title="הקטן תצוגה"
+                      title="הקטן תצוגה (Ctrl+-)"
                     >
                       <ZoomOut className="w-3.5 h-3.5 text-zinc-700" />
                     </button>
@@ -1068,7 +1416,7 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
                       onClick={() => setOutlineZoom((z) => Math.min(4, Number((z + 0.5).toFixed(1))))}
                       disabled={outlineZoom >= 4}
                       className="p-1 rounded hover:bg-zinc-100 disabled:opacity-35"
-                      title="הגדל תצוגה לעבודה מדויקת"
+                      title="הגדל תצוגה (Ctrl++)"
                     >
                       <ZoomIn className="w-3.5 h-3.5 text-zinc-700" />
                     </button>
@@ -1076,24 +1424,51 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
                       <button
                         type="button"
                         onClick={() => setOutlineZoom(1)}
-                        className="text-[11px] text-[#2563EB] hover:underline px-1"
+                        className="text-[11px] text-[#6cb0ff] hover:underline px-1"
                       >
                         אפס זום
                       </button>
                     )}
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={() => setShowHandles((v) => !v)}
-                    className={`px-2 py-0.5 rounded border text-[11px] font-medium ${
-                      showHandles
-                        ? 'border-[#2563EB] bg-blue-50 text-[#1D4ED8]'
-                        : 'border-zinc-200 bg-white text-zinc-600'
-                    }`}
-                  >
-                    {showHandles ? 'ידיות בזייה: פעיל' : 'הצג ידיות בזייה'}
-                  </button>
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => setShowGrid((v) => !v)}
+                      title="הצג/הסתר רשת"
+                      className={`px-2 py-0.5 rounded-[3px] border text-[11px] font-medium flex items-center gap-1 ${
+                        showGrid
+                          ? 'border-[#2680eb] bg-blue-50 text-[#1D4ED8]'
+                          : 'border-zinc-200 bg-white text-zinc-600'
+                      }`}
+                    >
+                      <Grid3X3 className="w-3 h-3" />
+                      <span>רשת</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSnapToGrid((v) => !v)}
+                      title="הצמד נקודות והזזות לרשת"
+                      className={`px-2 py-0.5 rounded-[3px] border text-[11px] font-medium ${
+                        snapToGrid
+                          ? 'border-[#2680eb] bg-blue-50 text-[#1D4ED8]'
+                          : 'border-zinc-200 bg-white text-zinc-600'
+                      }`}
+                    >
+                      הצמדה
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setShowHandles((v) => !v)}
+                      className={`px-2 py-0.5 rounded-[3px] border text-[11px] font-medium ${
+                        showHandles
+                          ? 'border-[#2680eb] bg-blue-50 text-[#1D4ED8]'
+                          : 'border-zinc-200 bg-white text-zinc-600'
+                      }`}
+                    >
+                      {showHandles ? 'ידיות: פעיל' : 'הצג ידיות'}
+                    </button>
+                  </div>
                 </div>
 
                 {outlineTool === 'deleteAnchor' && (
@@ -1115,7 +1490,11 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
                   </div>
                 )}
 
-                <div className="aspect-square bg-white/95 border border-zinc-200 rounded-xl p-5 relative flex items-center justify-center shadow-xs select-none overflow-hidden">
+                <div
+                  className={`aspect-square adobe-artboard border border-[#525252] rounded-[4px] p-5 relative flex items-center justify-center shadow-xs select-none overflow-hidden ${
+                    showGrid ? 'vector-grid-bg' : 'bg-white'
+                  }`}
+                >
                   <svg
                     ref={outlineSvgRef}
                     viewBox={`${zoomViewMinX} ${zoomViewMinY} ${zoomViewWidth} ${zoomViewHeight}`}
@@ -1132,15 +1511,21 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
                       if (!splitGuideActive) return;
                       const pt = getOutlineSvgPoint(e);
                       if (!pt) return;
-                      const ratio = (pt.x - 4) / Math.max(1, glyph.bbox.width);
+                      const ratio =
+                        manualSplitAxis === 'horizontal'
+                          ? (pt.y - 4) / Math.max(1, glyph.bbox.height)
+                          : (pt.x - 4) / Math.max(1, glyph.bbox.width);
                       setManualSplitRatio(Math.max(0.08, Math.min(0.92, ratio)));
                     }}
                     className={`w-full h-full overflow-visible touch-none ${
                       splitGuideActive ||
                       outlineTool === 'deleteAnchor' ||
-                      outlineTool === 'addAnchor'
+                      outlineTool === 'addAnchor' ||
+                      outlineTool === 'convertAnchor'
                         ? 'cursor-crosshair'
-                        : ''
+                        : outlineTool === 'selectGlyph'
+                          ? 'cursor-move'
+                          : ''
                     }`}
                   >
                     {/* Top & local baseline hint */}
@@ -1211,13 +1596,25 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
                       );
                     })}
 
-                    {/* Interactive Vertical Split Cut Line */}
-                    {splitGuideActive && (
+                    {/* Interactive Horizontal or Vertical Split Cut Line */}
+                    {splitGuideActive && manualSplitAxis === 'vertical' && (
                       <line
                         x1={4 + glyph.bbox.width * manualSplitRatio}
                         y1={-2}
                         x2={4 + glyph.bbox.width * manualSplitRatio}
                         y2={padH + 2}
+                        stroke="#DC2626"
+                        strokeWidth={nodeStroke * 2.1}
+                        strokeDasharray="4 2.5"
+                        pointerEvents="none"
+                      />
+                    )}
+                    {splitGuideActive && manualSplitAxis === 'horizontal' && (
+                      <line
+                        x1={-2}
+                        y1={4 + glyph.bbox.height * manualSplitRatio}
+                        x2={padW + 2}
+                        y2={4 + glyph.bbox.height * manualSplitRatio}
                         stroke="#DC2626"
                         strokeWidth={nodeStroke * 2.1}
                         strokeDasharray="4 2.5"
@@ -1236,7 +1633,10 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
                         const inKey = `${anchorKey}:in`;
                         const outKey = `${anchorKey}:out`;
                         const showNodeHandles =
-                          outlineTool === 'moveNode' || isSelected || outlineZoom >= 1.5;
+                          outlineTool === 'moveNode' ||
+                          outlineTool === 'convertAnchor' ||
+                          isSelected ||
+                          outlineZoom >= 1.5;
 
                         if (!showNodeHandles) return null;
 
@@ -1378,7 +1778,9 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
 
                   <div className="pointer-events-none absolute bottom-2 left-3 right-3 text-[11px] text-zinc-600 bg-white/90 px-2.5 py-1 rounded border border-zinc-200/80">
                     {splitGuideActive
-                      ? 'לחץ על האות במקום שבו תרצה להפריד בין שתי האותיות'
+                      ? manualSplitAxis === 'horizontal'
+                        ? 'לחץ על האות במיקום הגובה שבו תרצה לפצל למעלה ולמטה'
+                        : 'לחץ על האות במקום שבו תרצה להפריד בין ימין לשמאל'
                       : outlineTool === 'moveNode'
                       ? 'גרור נקודה או ידית עקומה · מקשי חצים להזזה מדויקת · Ctrl+Z לביטול'
                       : outlineTool === 'addAnchor'
@@ -1481,26 +1883,99 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
                 )}
 
                 {splitGuideActive && (
-                  <div className="bg-amber-50 border border-amber-200 rounded-lg p-3 space-y-2">
-                    <div className="flex items-center justify-between text-xs text-amber-950 font-medium">
-                      <span>כוונון קו הפיצול האדום</span>
-                      <span className="font-mono tabular-nums">
+                  <div className="bg-amber-50 border border-amber-200 rounded-lg p-3 space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-amber-950 font-medium">
+                      <span>כיוון וכוונון קו הפיצול האדום</span>
+                      <div className="flex items-center gap-1 p-0.5 bg-white border border-amber-200 rounded-md">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setManualSplitAxis('vertical');
+                            setManualSplitRatio(recommendedSplitRatio);
+                          }}
+                          className={`px-2 py-0.5 text-[11px] rounded transition-colors ${
+                            manualSplitAxis === 'vertical'
+                              ? 'bg-amber-600 text-white'
+                              : 'text-amber-900 hover:bg-amber-50'
+                          }`}
+                        >
+                          ימין ↔ שמאל (|)
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setManualSplitAxis('horizontal');
+                            setManualSplitRatio(recommendedHorizontalSplitRatio);
+                          }}
+                          className={`px-2 py-0.5 text-[11px] rounded transition-colors ${
+                            manualSplitAxis === 'horizontal'
+                              ? 'bg-amber-600 text-white'
+                              : 'text-amber-900 hover:bg-amber-50'
+                          }`}
+                        >
+                          למעלה ↕ למטה (—)
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="range"
+                        min={0.08}
+                        max={0.92}
+                        step={0.01}
+                        value={manualSplitRatio}
+                        onChange={(e) => setManualSplitRatio(Number(e.target.value))}
+                        className="flex-1 accent-amber-600"
+                      />
+                      <span className="font-mono tabular-nums text-xs text-amber-950 w-10 text-left">
                         {Math.round(manualSplitRatio * 100)}%
                       </span>
                     </div>
-                    <input
-                      type="range"
-                      min={0.08}
-                      max={0.92}
-                      step={0.01}
-                      value={manualSplitRatio}
-                      onChange={(e) => setManualSplitRatio(Number(e.target.value))}
-                      className="w-full accent-amber-600"
-                    />
+
+                    <div className="grid grid-cols-4 gap-1.5">
+                      <button
+                        type="button"
+                        disabled={glyph.bbox.height < 8}
+                        onClick={() => onSplitGlyph(glyph.id, undefined, 'horizontal', 'top')}
+                        className="py-1 px-2 text-[11px] font-medium bg-white hover:bg-amber-100 border border-amber-200 text-amber-950 rounded flex items-center justify-center gap-1 disabled:opacity-40"
+                      >
+                        <ArrowUp className="w-3 h-3" />
+                        <span>למעלה</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={glyph.bbox.height < 8}
+                        onClick={() => onSplitGlyph(glyph.id, undefined, 'horizontal', 'bottom')}
+                        className="py-1 px-2 text-[11px] font-medium bg-white hover:bg-amber-100 border border-amber-200 text-amber-950 rounded flex items-center justify-center gap-1 disabled:opacity-40"
+                      >
+                        <ArrowDown className="w-3 h-3" />
+                        <span>למטה</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={glyph.bbox.width < 8}
+                        onClick={() => onSplitGlyph(glyph.id, undefined, 'vertical', 'right')}
+                        className="py-1 px-2 text-[11px] font-medium bg-white hover:bg-amber-100 border border-amber-200 text-amber-950 rounded flex items-center justify-center gap-1 disabled:opacity-40"
+                      >
+                        <ArrowRight className="w-3 h-3" />
+                        <span>ימין</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={glyph.bbox.width < 8}
+                        onClick={() => onSplitGlyph(glyph.id, undefined, 'vertical', 'left')}
+                        className="py-1 px-2 text-[11px] font-medium bg-white hover:bg-amber-100 border border-amber-200 text-amber-950 rounded flex items-center justify-center gap-1 disabled:opacity-40"
+                      >
+                        <ArrowLeft className="w-3 h-3" />
+                        <span>שמאל</span>
+                      </button>
+                    </div>
+
                     <div className="flex items-center gap-2">
                       <button
                         type="button"
-                        onClick={() => onSplitGlyph(glyph.id, manualSplitRatio)}
+                        onClick={() => onSplitGlyph(glyph.id, manualSplitRatio, manualSplitAxis)}
                         className="flex-1 py-1.5 text-xs font-semibold bg-amber-600 hover:bg-amber-700 text-white rounded-md"
                       >
                         בצע פיצול לשתי אותיות בקו המסומן
@@ -1968,9 +2443,9 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
                   disabled={!canSplitGlyph}
                   onClick={() => {
                     if (isRasterGlyph) {
-                      onSplitGlyph(glyph.id, recommendedSplitRatio);
+                      onSplitGlyph(glyph.id, recommendedSplitRatio, 'vertical');
                     } else if (splitGuideActive) {
-                      onSplitGlyph(glyph.id, manualSplitRatio);
+                      onSplitGlyph(glyph.id, manualSplitRatio, manualSplitAxis);
                     } else {
                       setCanvasMode('outlines');
                       setOutlineTool('split');
@@ -1983,7 +2458,7 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
                   }`}
                 >
                   <Scissors className="w-3.5 h-3.5" />
-                  <span>{splitGuideActive && !isRasterGlyph ? 'חתוך בקו האדום' : 'פצל שתי אותיות'}</span>
+                  <span>{splitGuideActive && !isRasterGlyph ? 'חתוך בקו האדום' : 'פצל עם קו ידני'}</span>
                 </button>
                 <button
                   type="button"
@@ -1995,6 +2470,51 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
                   <span>אחד עם האות הבאה</span>
                 </button>
               </div>
+
+              {canSplitGlyph && (
+                <div className="grid grid-cols-4 gap-1.5">
+                  <button
+                    type="button"
+                    disabled={glyph.bbox.height < 8}
+                    onClick={() => onSplitGlyph(glyph.id, undefined, 'horizontal', 'top')}
+                    className="py-1.5 px-1.5 text-[11px] font-medium border border-amber-200 bg-amber-50/50 hover:bg-amber-100/70 text-amber-950 rounded-lg flex items-center justify-center gap-1 disabled:opacity-40"
+                    title="פיצול מהיר מהחלק העליון"
+                  >
+                    <ArrowUp className="w-3 h-3" />
+                    <span>למעלה</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={glyph.bbox.height < 8}
+                    onClick={() => onSplitGlyph(glyph.id, undefined, 'horizontal', 'bottom')}
+                    className="py-1.5 px-1.5 text-[11px] font-medium border border-amber-200 bg-amber-50/50 hover:bg-amber-100/70 text-amber-950 rounded-lg flex items-center justify-center gap-1 disabled:opacity-40"
+                    title="פיצול מהיר מהחלק התחתון"
+                  >
+                    <ArrowDown className="w-3 h-3" />
+                    <span>למטה</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={glyph.bbox.width < 8}
+                    onClick={() => onSplitGlyph(glyph.id, undefined, 'vertical', 'right')}
+                    className="py-1.5 px-1.5 text-[11px] font-medium border border-amber-200 bg-amber-50/50 hover:bg-amber-100/70 text-amber-950 rounded-lg flex items-center justify-center gap-1 disabled:opacity-40"
+                    title="פיצול מהיר מהצד הימני"
+                  >
+                    <ArrowRight className="w-3 h-3" />
+                    <span>ימין</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={glyph.bbox.width < 8}
+                    onClick={() => onSplitGlyph(glyph.id, undefined, 'vertical', 'left')}
+                    className="py-1.5 px-1.5 text-[11px] font-medium border border-amber-200 bg-amber-50/50 hover:bg-amber-100/70 text-amber-950 rounded-lg flex items-center justify-center gap-1 disabled:opacity-40"
+                    title="פיצול מהיר מהצד השמאלי"
+                  >
+                    <ArrowLeft className="w-3 h-3" />
+                    <span>שמאל</span>
+                  </button>
+                </div>
+              )}
 
               <button
                 type="button"
@@ -2503,6 +3023,48 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
                         updateLocalSmooth({ straightenThresholdDeg: Number(e.target.value) })
                       }
                       className="w-full accent-[#2563EB]"
+                    />
+                  </label>
+
+                  <label className="block space-y-1">
+                    <div className="flex justify-between text-xs">
+                      <span className="text-zinc-700">דיוק עקומות בזייה (Opt Tolerance)</span>
+                      <span className="font-mono tabular-nums text-zinc-500">
+                        {activeSmooth.optTolerance.toFixed(2)}
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0.05}
+                      max={1.2}
+                      step={0.05}
+                      value={activeSmooth.optTolerance}
+                      onChange={(e) =>
+                        updateLocalSmooth({ optTolerance: Number(e.target.value) })
+                      }
+                      className="w-full accent-[#2563EB]"
+                    />
+                  </label>
+
+                  <label className="flex items-center justify-between pt-0.5 cursor-pointer">
+                    <span className="text-xs text-zinc-700">יישור אוטומטי לגובה שורה (Auto Baseline)</span>
+                    <input
+                      type="checkbox"
+                      checked={activeSmooth.autoBaseline}
+                      onChange={(e) => updateLocalSmooth({ autoBaseline: e.target.checked })}
+                      className="w-4 h-4 accent-[#2563EB] rounded"
+                    />
+                  </label>
+
+                  <label className="flex items-center justify-between pt-0.5 cursor-pointer">
+                    <span className="text-xs text-zinc-700">איזון אופטי לאותיות עגולות</span>
+                    <input
+                      type="checkbox"
+                      checked={activeSmooth.opticalOvershoot !== false}
+                      onChange={(e) =>
+                        updateLocalSmooth({ opticalOvershoot: e.target.checked })
+                      }
+                      className="w-4 h-4 accent-[#2563EB] rounded"
                     />
                   </label>
 

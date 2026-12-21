@@ -154,6 +154,9 @@ function hasCeilingInkAbove(
   return coveredCols >= Math.max(2, small.width * 0.45);
 }
 
+export type SplitAxis = 'vertical' | 'horizontal';
+export type SplitDirection = 'left' | 'right' | 'top' | 'bottom';
+
 function computeColumnProfile(
   box: BoundingBox,
   binary: Uint8Array,
@@ -167,6 +170,23 @@ function computeColumnProfile(
       c += binary[y * imgWidth + x];
     }
     counts[dx] = c;
+  }
+  return counts;
+}
+
+function computeRowProfile(
+  box: BoundingBox,
+  binary: Uint8Array,
+  imgWidth: number
+): Int32Array {
+  const counts = new Int32Array(box.height);
+  for (let dy = 0; dy < box.height; dy++) {
+    const row = (box.y + dy) * imgWidth;
+    let c = 0;
+    for (let x = box.x; x < box.x + box.width; x++) {
+      c += binary[row + x];
+    }
+    counts[dy] = c;
   }
   return counts;
 }
@@ -187,6 +207,40 @@ function tightBoundsForXRange(
   for (let y = box.y; y < box.y + box.height; y++) {
     const row = y * imgWidth;
     for (let x = xMin; x <= xMax; x++) {
+      if (binary[row + x] === 1) {
+        any = true;
+        if (x < tMinX) tMinX = x;
+        if (x > tMaxX) tMaxX = x;
+        if (y < tMinY) tMinY = y;
+        if (y > tMaxY) tMaxY = y;
+      }
+    }
+  }
+  if (!any) return null;
+  return {
+    x: tMinX,
+    y: tMinY,
+    width: Math.max(1, tMaxX - tMinX + 1),
+    height: Math.max(1, tMaxY - tMinY + 1),
+  };
+}
+
+function tightBoundsForYRange(
+  box: BoundingBox,
+  binary: Uint8Array,
+  imgWidth: number,
+  yMin: number,
+  yMax: number
+): BoundingBox | null {
+  let tMinX = box.x + box.width;
+  let tMaxX = box.x;
+  let tMinY = yMax;
+  let tMaxY = yMin;
+  let any = false;
+
+  for (let y = yMin; y <= yMax; y++) {
+    const row = y * imgWidth;
+    for (let x = box.x; x < box.x + box.width; x++) {
       if (binary[row + x] === 1) {
         any = true;
         if (x < tMinX) tMinX = x;
@@ -302,35 +356,106 @@ function splitBoxAtInkValley(
 export function findBestSplitRatio(
   box: BoundingBox,
   binary: Uint8Array,
-  imgWidth: number
+  imgWidth: number,
+  axis: SplitAxis = 'vertical',
+  zone: 'all' | 'start' | 'end' = 'all'
 ): number {
-  const startDx = Math.max(2, Math.floor(box.width * 0.14));
-  const endDx = Math.min(box.width - 3, Math.ceil(box.width * 0.86));
-  if (endDx <= startDx) return 0.5;
+  const span = axis === 'horizontal' ? box.height : box.width;
+  if (span < 6) return 0.5;
 
-  const counts = computeColumnProfile(box, binary, imgWidth);
-  let bestDx = Math.floor(box.width / 2);
+  const counts =
+    axis === 'horizontal'
+      ? computeRowProfile(box, binary, imgWidth)
+      : computeColumnProfile(box, binary, imgWidth);
+
+  const prefix = new Int32Array(span);
+  let totalInk = 0;
+  for (let i = 0; i < span; i++) {
+    totalInk += counts[i];
+    prefix[i] = totalInk;
+  }
+
+  const startFrac = zone === 'end' ? 0.48 : 0.1;
+  const endFrac = zone === 'start' ? 0.52 : 0.9;
+  const minD = Math.max(2, Math.floor(span * startFrac));
+  const maxD = Math.min(span - 3, Math.ceil(span * endFrac));
+  if (maxD <= minD) {
+    return zone === 'start' ? 0.3 : zone === 'end' ? 0.7 : 0.5;
+  }
+
+  const targetCenter =
+    zone === 'start' ? span * 0.32 : zone === 'end' ? span * 0.68 : span * 0.5;
+
+  let bestD = Math.round(targetCenter);
   let bestCount = Infinity;
-  const center = box.width / 2;
 
-  for (let dx = startDx; dx <= endDx; dx++) {
+  for (let d = minD; d <= maxD; d++) {
+    const firstSideInk = prefix[d];
+    const secondSideInk = totalInk - firstSideInk;
+    if (firstSideInk <= 0 || secondSideInk <= 0) continue;
+
     if (
-      counts[dx] < bestCount ||
-      (counts[dx] === bestCount && Math.abs(dx - center) < Math.abs(bestDx - center))
+      counts[d] < bestCount ||
+      (counts[d] === bestCount && Math.abs(d - targetCenter) < Math.abs(bestD - targetCenter))
     ) {
-      bestCount = counts[dx];
-      bestDx = dx;
+      bestCount = counts[d];
+      bestD = d;
     }
   }
-  return Math.max(0.1, Math.min(0.9, bestDx / box.width));
+
+  return Math.max(0.08, Math.min(0.92, bestD / span));
+}
+
+export function findDirectionalSplit(
+  box: BoundingBox,
+  binary: Uint8Array,
+  imgWidth: number,
+  side: SplitDirection
+): { axis: SplitAxis; ratio: number } {
+  if (side === 'top') {
+    return {
+      axis: 'horizontal',
+      ratio: findBestSplitRatio(box, binary, imgWidth, 'horizontal', 'start'),
+    };
+  }
+  if (side === 'bottom') {
+    return {
+      axis: 'horizontal',
+      ratio: findBestSplitRatio(box, binary, imgWidth, 'horizontal', 'end'),
+    };
+  }
+  if (side === 'left') {
+    return {
+      axis: 'vertical',
+      ratio: findBestSplitRatio(box, binary, imgWidth, 'vertical', 'start'),
+    };
+  }
+  return {
+    axis: 'vertical',
+    ratio: findBestSplitRatio(box, binary, imgWidth, 'vertical', 'end'),
+  };
 }
 
 export function forceSplitBox(
   box: BoundingBox,
   binary: Uint8Array,
   imgWidth: number,
-  preferredRatio?: number
+  preferredRatio?: number,
+  axis: SplitAxis = 'vertical'
 ): [BoundingBox, BoundingBox] | null {
+  if (axis === 'horizontal') {
+    if (box.height < 6) return null;
+    const ratio =
+      typeof preferredRatio === 'number' && Number.isFinite(preferredRatio)
+        ? Math.max(0.08, Math.min(0.92, preferredRatio))
+        : findBestSplitRatio(box, binary, imgWidth, 'horizontal');
+    const splitY = box.y + Math.max(1, Math.min(box.height - 2, Math.round(box.height * ratio)));
+    const top = tightBoundsForYRange(box, binary, imgWidth, box.y, splitY);
+    const bottom = tightBoundsForYRange(box, binary, imgWidth, splitY + 1, box.y + box.height - 1);
+    if (top && bottom) return [top, bottom];
+    return null;
+  }
+
   if (box.width < 6) return null;
 
   let splitX: number;
@@ -338,7 +463,7 @@ export function forceSplitBox(
     const clamped = Math.max(0.08, Math.min(0.92, preferredRatio));
     splitX = box.x + Math.max(1, Math.min(box.width - 2, Math.round(box.width * clamped)));
   } else {
-    const bestRatio = findBestSplitRatio(box, binary, imgWidth);
+    const bestRatio = findBestSplitRatio(box, binary, imgWidth, 'vertical');
     splitX = box.x + Math.max(1, Math.min(box.width - 2, Math.round(box.width * bestRatio)));
   }
 
@@ -363,7 +488,8 @@ export function extractGlyphBoundingBoxes(
     minArea?: number;
   }
 ): SegmentedGlyphBox[] {
-  const minArea = options.minArea ?? Math.max(18, Math.round((width * height) / 24000));
+  const minArea =
+    options.minArea ?? Math.min(36, Math.max(6, Math.round((width * height) / 55000)));
   const raw = findConnectedComponents(binary, width, height, minArea);
   if (raw.length === 0) return [];
 
@@ -449,16 +575,17 @@ export function extractGlyphBoundingBoxes(
     }
   }
 
-  // Estimate single-letter width robustly using lower-third percentile + medianH cap
-  // so even if half the letters in an uploaded image are merged pairs, singleRefW is NOT inflated!
+  // Estimate single-letter width robustly using median width so narrow chars (י, ו, punctuation)
+  // don't cause wide single letters (ש, מ, W, M) to be wrongly split.
   const widths = boxes.map((b) => b.width).sort((a, b) => a - b);
-  const p35Width = widths[Math.floor(widths.length * 0.35)] || medianH * 0.65;
-  const singleRefW = Math.min(p35Width, medianH * 0.85);
-  const splitTriggerW = Math.max(18, Math.min(singleRefW * 1.15, medianH * 0.5));
+  const p50Width = widths[Math.floor(widths.length * 0.5)] || medianH * 0.68;
+  const p35Width = widths[Math.floor(widths.length * 0.35)] || medianH * 0.62;
+  const singleRefW = Math.min(Math.max(p35Width, p50Width * 0.85), medianH * 0.92);
+  const splitTriggerW = Math.max(22, Math.max(singleRefW * 1.42, medianH * 0.95));
 
   const splitResult: BoundingBox[] = [];
   for (const box of boxes) {
-    if (box.width > splitTriggerW) {
+    if (box.width > splitTriggerW && box.width > box.height * 1.15) {
       splitResult.push(...splitBoxAtInkValley(box, binary, width, singleRefW, medianH));
     } else {
       splitResult.push(box);
@@ -466,8 +593,8 @@ export function extractGlyphBoundingBoxes(
   }
   boxes = splitResult;
 
-  // Group into text rows
-  const lineTolerance = Math.max(14, medianH * 0.6);
+  // Group into text rows (gracefully handles scattered/arbitrary character positions too)
+  const lineTolerance = Math.max(14, medianH * 0.62);
   boxes.sort((a, b) => a.y + a.height / 2 - (b.y + b.height / 2));
 
   const lines: BoundingBox[][] = [];
@@ -497,15 +624,22 @@ export function extractGlyphBoundingBoxes(
     const bottoms = refBoxes.map((b) => b.y + b.height).sort((a, b) => a - b);
 
     const rowTopY = tops[Math.floor(tops.length * 0.5)];
-    const rowBaselineY = bottoms[Math.floor(bottoms.length * 0.46)];
+    const rowBaselineY = bottoms[Math.floor(bottoms.length * 0.48)];
     const localCapHeight = Math.max(20, rowBaselineY - rowTopY);
 
-    return { line, lineIdx, rowBaselineY, localCapHeight };
+    return { line, lineIdx, rowBaselineY, localCapHeight, count: line.length };
   });
 
-  const sortedCaps = lineMetrics.map((m) => m.localCapHeight).sort((a, b) => a - b);
+  // Prefer cap-height from multi-glyph rows (>= 3 chars) so isolated/scattered glyphs
+  // don't skew global normalization (e.g. a single י or ל sitting alone at its own Y).
+  const multiGlyphCaps = lineMetrics
+    .filter((m) => m.count >= 3)
+    .map((m) => m.localCapHeight)
+    .sort((a, b) => a - b);
+  const allCaps = lineMetrics.map((m) => m.localCapHeight).sort((a, b) => a - b);
+  const capSource = multiGlyphCaps.length > 0 ? multiGlyphCaps : allCaps;
   const globalCapHeight =
-    sortedCaps.length > 0 ? sortedCaps[Math.floor(sortedCaps.length * 0.5)] : medianH;
+    capSource.length > 0 ? capSource[Math.floor(capSource.length * 0.5)] : medianH;
 
   const ordered: SegmentedGlyphBox[] = [];
   for (const m of lineMetrics) {

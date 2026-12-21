@@ -4,20 +4,64 @@
   --font-sans: "Heebo", "Outfit", system-ui, -apple-system, sans-serif;
   --font-display: "Outfit", "Heebo", system-ui, -apple-system, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  /* Adobe Illustrator Dark Spectrum Tokens */
+  --color-adobe-bg: #1e1e1e;
+  --color-adobe-canvas: #282828;
+  --color-adobe-panel: #252525;
+  --color-adobe-surface: #2c2c2c;
+  --color-adobe-elevated: #323232;
+  --color-adobe-hover: #3c3c3c;
+  --color-adobe-border: #3f3f3f;
+  --color-adobe-border-strong: #525252;
+  --color-adobe-text: #e8e8e8;
+  --color-adobe-muted: #a3a3a3;
+  --color-adobe-accent: #1473e6;
+  --color-adobe-accent-hover: #2680eb;
 }
 
 @layer base {
   html {
     font-family: var(--font-sans);
+    background-color: #1e1e1e;
+    color: #e8e8e8;
+    color-scheme: dark;
+  }
+
+  body {
+    background-color: #1e1e1e;
+    color: #e8e8e8;
+    margin: 0;
+  }
+
+  /* Slim Adobe-style dark scrollbars */
+  ::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+  ::-webkit-scrollbar-track {
+    background: #1e1e1e;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: #484848;
+    border-radius: 4px;
+    border: 2px solid #1e1e1e;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: #616161;
+  }
+
+  input[type="range"] {
+    accent-color: #2680eb;
   }
 }
 
-/* Subtle architectural grid background for vector glyph canvas */
+/* Adobe Illustrator crisp white artboard grid for vector glyph canvas */
 .vector-grid-bg {
   background-color: #ffffff;
   background-image:
-    linear-gradient(to right, rgba(9, 9, 11, 0.045) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(9, 9, 11, 0.045) 1px, transparent 1px);
+    linear-gradient(to right, rgba(9, 9, 11, 0.06) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(9, 9, 11, 0.06) 1px, transparent 1px);
   background-size: 20px 20px;
 }
 
@@ -31,4 +75,206 @@
     linear-gradient(-45deg, transparent 75%, #e4e4e7 75%);
   background-size: 16px 16px;
   background-position: 0 0, 0 8px, 8px -8px, -8px 0;
+}
+
+/* Subtle Illustrator pasteboard pattern */
+.adobe-pasteboard {
+  background-color: #1e1e1e;
+  background-image: radial-gradient(rgba(255, 255, 255, 0.03) 1px, transparent 1px);
+  background-size: 18px 18px;
+}
+
+/* Classic Adobe dark input/select appearance */
+.adobe-input {
+  background-color: #1c1c1c;
+  border: 1px solid #454545;
+  color: #f0f0f0;
+  border-radius: 3px;
+}
+.adobe-input:focus {
+  outline: none;
+  border-color: #2680eb;
+}
+
+.adobe-btn {
+  background-color: #323232;
+  border: 1px solid #4a4a4a;
+  color: #e8e8e8;
+  border-radius: 3px;
+  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+.adobe-btn:hover:not(:disabled) {
+  background-color: #404040;
+  border-color: #5c5c5c;
+}
+.adobe-btn:disabled {
+  opacity: 0.38;
+  cursor: not-allowed;
+}
+
+.adobe-btn-primary {
+  background-color: #1473e6;
+  border: 1px solid #2680eb;
+  color: #ffffff;
+  border-radius: 3px;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+.adobe-btn-primary:hover:not(:disabled) {
+  background-color: #2680eb;
+}
+.adobe-btn-primary:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+/* Harmonized Adobe Illustrator Dark Workspace Skin for Studio Panels.
+   Preserves crisp white vector artboards (.vector-grid-bg / .raster-checker-bg)
+   while giving every inspector, toolbar, card, and modal cohesive dark charcoal chrome. */
+.adobe-studio-shell .bg-white {
+  background-color: #262626;
+  color: #e8e8e8;
+}
+.adobe-studio-shell .bg-zinc-50,
+.adobe-studio-shell .bg-zinc-50\/80,
+.adobe-studio-shell .bg-zinc-50\/60,
+.adobe-studio-shell .bg-zinc-50\/50 {
+  background-color: #202020;
+}
+.adobe-studio-shell .bg-zinc-100,
+.adobe-studio-shell .bg-zinc-100\/80 {
+  background-color: #303030;
+}
+.adobe-studio-shell .bg-zinc-200 {
+  background-color: #3c3c3c;
+}
+.adobe-studio-shell .bg-zinc-900,
+.adobe-studio-shell .bg-\[\#09090B\] {
+  background-color: #1473e6;
+  color: #ffffff;
+}
+.adobe-studio-shell .hover\:bg-zinc-50:hover,
+.adobe-studio-shell .hover\:bg-zinc-100:hover {
+  background-color: #363636;
+}
+.adobe-studio-shell .hover\:bg-zinc-800:hover {
+  background-color: #2680eb;
+}
+.adobe-studio-shell .border-zinc-100,
+.adobe-studio-shell .border-zinc-200,
+.adobe-studio-shell .border-zinc-200\/80,
+.adobe-studio-shell .border-zinc-300 {
+  border-color: #3e3e3e;
+}
+.adobe-studio-shell .border-zinc-900 {
+  border-color: #2680eb;
+}
+.adobe-studio-shell .divide-zinc-100 > :not(:last-child),
+.adobe-studio-shell .divide-zinc-200 > :not(:last-child) {
+  border-color: #383838;
+}
+.adobe-studio-shell .text-zinc-950,
+.adobe-studio-shell .text-zinc-900 {
+  color: #f2f2f2;
+}
+.adobe-studio-shell .text-zinc-800 {
+  color: #e4e4e4;
+}
+.adobe-studio-shell .text-zinc-700 {
+  color: #d0d0d0;
+}
+.adobe-studio-shell .text-zinc-600 {
+  color: #b4b4b4;
+}
+.adobe-studio-shell .text-zinc-500 {
+  color: #969696;
+}
+.adobe-studio-shell .text-zinc-400 {
+  color: #7d7d7d;
+}
+.adobe-studio-shell .bg-blue-50,
+.adobe-studio-shell .bg-blue-50\/60,
+.adobe-studio-shell .bg-blue-50\/50,
+.adobe-studio-shell .bg-blue-50\/40 {
+  background-color: rgba(20, 115, 230, 0.16);
+}
+.adobe-studio-shell .border-blue-100,
+.adobe-studio-shell .border-blue-200,
+.adobe-studio-shell .border-blue-300 {
+  border-color: rgba(38, 128, 235, 0.45);
+}
+.adobe-studio-shell .text-\[\#1D4ED8\],
+.adobe-studio-shell .text-blue-700,
+.adobe-studio-shell .text-blue-800 {
+  color: #6cb0ff;
+}
+.adobe-studio-shell .bg-emerald-50,
+.adobe-studio-shell .bg-emerald-50\/60 {
+  background-color: rgba(16, 185, 129, 0.14);
+}
+.adobe-studio-shell .border-emerald-200,
+.adobe-studio-shell .border-emerald-300 {
+  border-color: rgba(52, 211, 153, 0.42);
+}
+.adobe-studio-shell .text-emerald-700,
+.adobe-studio-shell .text-emerald-800 {
+  color: #6ee7b7;
+}
+.adobe-studio-shell .bg-amber-50,
+.adobe-studio-shell .bg-amber-50\/70 {
+  background-color: rgba(245, 158, 11, 0.14);
+}
+.adobe-studio-shell .border-amber-200,
+.adobe-studio-shell .border-amber-300 {
+  border-color: rgba(251, 191, 36, 0.45);
+}
+.adobe-studio-shell .text-amber-700,
+.adobe-studio-shell .text-amber-800,
+.adobe-studio-shell .text-amber-900 {
+  color: #fcd34d;
+}
+.adobe-studio-shell .bg-red-50,
+.adobe-studio-shell .bg-red-50\/60 {
+  background-color: rgba(239, 68, 68, 0.15);
+}
+.adobe-studio-shell .border-red-200,
+.adobe-studio-shell .border-red-300 {
+  border-color: rgba(248, 113, 113, 0.45);
+}
+.adobe-studio-shell .text-red-700,
+.adobe-studio-shell .text-red-800 {
+  color: #fca5a5;
+}
+.adobe-studio-shell input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+.adobe-studio-shell select,
+.adobe-studio-shell textarea {
+  background-color: #1b1b1b;
+  border-color: #464646;
+  color: #f0f0f0;
+}
+.adobe-studio-shell input::placeholder,
+.adobe-studio-shell textarea::placeholder {
+  color: #787878;
+}
+/* Keep true ink-on-paper contrast inside white artboards and font previews
+   so both vector and black-ink raster fonts remain razor sharp. */
+.adobe-studio-shell .vector-grid-bg,
+.adobe-studio-shell .adobe-artboard,
+.adobe-studio-shell textarea.adobe-artboard,
+.adobe-studio-shell input.adobe-artboard {
+  background-color: #ffffff;
+  color: #09090b;
+  border-color: #525252;
+}
+.adobe-studio-shell .adobe-artboard .text-zinc-900,
+.adobe-studio-shell .adobe-artboard .text-zinc-950,
+.adobe-studio-shell .adobe-artboard .text-zinc-800 {
+  color: #09090b;
+}
+.adobe-studio-shell .adobe-artboard .text-zinc-600,
+.adobe-studio-shell .adobe-artboard .text-zinc-500 {
+  color: #52525b;
+}
+.adobe-studio-shell .raster-checker-bg {
+  background-color: #f4f4f5;
+  color: #09090b;
 }

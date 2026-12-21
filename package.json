@@ -1,7 +1,7 @@
 {
   "name": "react-example",
   "private": true,
-  "version": "1.2.0",
+  "version": "1.4.0",
   "description": "GlyphCraft Font Studio - Hebrew & Latin Font Design Desktop & Web Studio",
   "author": "GlyphCraft Font Studio",
   "main": "dist-electron/main.cjs",
@@ -13,7 +13,7 @@
     "preview": "vite preview",
     "clean": "rm -rf dist dist-electron release server.js",
     "lint": "tsc --noEmit",
-    "electron:build:main": "esbuild electron/main.ts --bundle --platform=node --format=cjs --packages=external --outfile=dist-electron/main.cjs",
+    "electron:build:main": "esbuild electron/main.ts --bundle --platform=node --format=cjs --packages=external --outfile=dist-electron/main.cjs && esbuild electron/mcpStdio.ts --bundle --platform=node --format=cjs --packages=external --outfile=dist-electron/mcp-server.cjs",
     "electron:dev": "npm run build && npm run electron:build:main && electron .",
     "electron:build:win": "npm run build && npm run electron:build:main && electron-builder --win portable nsis --x64 --publish never",
     "electron:build:win-portable": "npm run build && npm run electron:build:main && electron-builder --win portable --x64 --publish never"
@@ -58,7 +58,8 @@
     "productName": "GlyphCraft Font Studio",
     "asar": true,
     "asarUnpack": [
-      "node_modules/fonteditor-core/woff2/**"
+      "node_modules/fonteditor-core/woff2/**",
+      "dist-electron/mcp-server.cjs"
     ],
     "directories": {
       "output": "release"
