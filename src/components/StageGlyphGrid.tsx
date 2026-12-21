@@ -20,8 +20,13 @@ import {
   ArrowRight,
   RotateCcw,
   Eye,
+  Grid,
+  ImagePlus,
+  AlignHorizontalSpaceAround,
 } from 'lucide-react';
 import { measureSvgPathBounds } from '../lib/vectorSmoother';
+import { computeFontCoverage, type FontCoverageReport } from '../lib/glyphCoverage';
+import { UnicodeCharPickerModal } from './UnicodeCharPickerModal';
 import type { SplitAxis, SplitDirection } from '../lib/glyphExtractor';
 import type { ExtractedGlyph, VectorSmoothSettings } from '../types/font';
 
@@ -31,11 +36,15 @@ const HEBREW_5_SOFIOT = Array.from('ךםןףץ');
 interface StageGlyphGridProps {
   glyphs: ExtractedGlyph[];
   smoothSettings: VectorSmoothSettings;
+  direction?: 'rtl' | 'ltr';
+  coverage?: FontCoverageReport;
   isRecognizingAi: boolean;
   onUpdateGlyph: (id: string, patch: Partial<ExtractedGlyph>) => void;
   onChangeSmooth: (next: VectorSmoothSettings) => void;
   onBulkAssignSequence: (sequence: string) => void;
   onRunAiRecognize: () => void;
+  onAutoSpaceAll?: () => void;
+  onAppendImage?: () => void;
   onGoToUpload: () => void;
   onGoToKerning: () => void;
   onGoToPreview: () => void;
@@ -53,11 +62,15 @@ interface StageGlyphGridProps {
 export const StageGlyphGrid: React.FC<StageGlyphGridProps> = ({
   glyphs,
   smoothSettings,
+  direction = 'rtl',
+  coverage,
   isRecognizingAi,
   onUpdateGlyph,
   onChangeSmooth,
   onBulkAssignSequence,
   onRunAiRecognize,
+  onAutoSpaceAll,
+  onAppendImage,
   onGoToUpload,
   onGoToKerning,
   onGoToPreview,
@@ -75,6 +88,7 @@ export const StageGlyphGrid: React.FC<StageGlyphGridProps> = ({
   const [showAdvancedMetrics, setShowAdvancedMetrics] = useState(false);
   const [customSequence, setCustomSequence] = useState('');
   const [nudgeStep, setNudgeStep] = useState<number>(15);
+  const [pickerTargetGlyphId, setPickerTargetGlyphId] = useState<string | null>(null);
   const bulkMenuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -91,6 +105,11 @@ export const StageGlyphGrid: React.FC<StageGlyphGridProps> = ({
   const selectedGlyph = useMemo(
     () => glyphs.find((g) => g.id === selectedId) ?? glyphs[0] ?? null,
     [glyphs, selectedId]
+  );
+
+  const effectiveCoverage = useMemo(
+    () => coverage ?? computeFontCoverage(glyphs, direction),
+    [coverage, glyphs, direction]
   );
 
   const diagnostics = useMemo(() => {
@@ -276,8 +295,44 @@ export const StageGlyphGrid: React.FC<StageGlyphGridProps> = ({
             className="px-3 py-1.5 text-xs font-medium border border-zinc-300 bg-white hover:bg-zinc-50 rounded-lg text-zinc-800 flex items-center gap-1.5 disabled:opacity-50 whitespace-nowrap"
           >
             <Sparkles className="w-3.5 h-3.5 text-[#2563EB]" />
-            <span>{isRecognizingAi ? 'מזהה תווים...' : 'זיהוי אוטומטי (AI)'}</span>
+            <span>{isRecognizingAi ? 'מזהה תווים...' : 'זיהוי אוטומטי (אופליין)'}</span>
           </button>
+
+          {selectedGlyph && (
+            <button
+              type="button"
+              onClick={() => setPickerTargetGlyphId(selectedGlyph.id)}
+              className="px-3 py-1.5 text-xs font-medium border border-zinc-300 bg-white hover:bg-zinc-50 rounded-lg text-zinc-800 flex items-center gap-1.5 whitespace-nowrap"
+              title="פתח טבלת אותיות, ניקוד, טעמי המקרא ופיסוק לבחירה נוחה בלי לדעת יוניקוד"
+            >
+              <Grid className="w-3.5 h-3.5 text-amber-600" />
+              <span>טבלת ניקוד/טעמים</span>
+            </button>
+          )}
+
+          {onAppendImage && (
+            <button
+              type="button"
+              onClick={onAppendImage}
+              className="px-3 py-1.5 text-xs font-medium border border-blue-200 bg-blue-50 hover:bg-blue-100 rounded-lg text-blue-800 flex items-center gap-1.5 whitespace-nowrap"
+              title="הוסף תמונה נוספת (למשל מספרים, סימנים או ניקוד) בלי למחוק את האותיות הקיימות"
+            >
+              <ImagePlus className="w-3.5 h-3.5 text-[#2563EB]" />
+              <span>הוסף תמונה</span>
+            </button>
+          )}
+
+          {onAutoSpaceAll && (
+            <button
+              type="button"
+              onClick={onAutoSpaceAll}
+              className="px-3 py-1.5 text-xs font-medium border border-zinc-300 bg-white hover:bg-zinc-50 rounded-lg text-zinc-800 flex items-center gap-1.5 whitespace-nowrap"
+              title="חשב רווחים אוטומטיים אופטיים וקרנינג לכל האותיות — עובד גם בלי אינטרנט"
+            >
+              <AlignHorizontalSpaceAround className="w-3.5 h-3.5 text-emerald-600" />
+              <span>ריווח אוטומטי (אופליין)</span>
+            </button>
+          )}
         </div>
 
         <div className="flex items-center gap-2.5 flex-wrap">
@@ -371,30 +426,99 @@ export const StageGlyphGrid: React.FC<StageGlyphGridProps> = ({
         </div>
       </div>
 
-      {/* Hebrew Coverage Summary */}
-      <div className="bg-white border border-zinc-200 rounded-xl px-5 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs">
-        <div className="flex items-center gap-3 flex-wrap text-zinc-700">
-          <span className="font-medium text-zinc-900">כיסוי עברית:</span>
-          <span className="tabular-nums">
-            {diagnostics.basePresent}/22 אותיות · {diagnostics.sofiotPresent}/5 סופיות
-          </span>
-          {diagnostics.medianStroke > 0 && (
-            <>
-              <span aria-hidden="true">·</span>
-              <span className="tabular-nums text-zinc-600">
-                עובי קו ממוצע: <span className="font-mono font-medium text-zinc-900">{diagnostics.medianStroke.toFixed(1)}px</span>
+      {/* Coverage & Missing Characters Alert Banner */}
+      <div
+        className={`border rounded-xl px-5 py-3 flex flex-col gap-2 text-xs ${
+          effectiveCoverage.missingCore.length > 0 || effectiveCoverage.duplicateChars.length > 0
+            ? 'bg-amber-50/80 border-amber-300 text-amber-950'
+            : 'bg-emerald-50/70 border-emerald-200 text-emerald-950'
+        }`}
+      >
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 flex-wrap">
+            {effectiveCoverage.missingCore.length > 0 || effectiveCoverage.duplicateChars.length > 0 ? (
+              <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+            ) : (
+              <Check className="w-4 h-4 text-emerald-600 shrink-0" />
+            )}
+            <span className="font-semibold">
+              {direction === 'rtl' ? 'כיסוי עברית:' : 'כיסוי אנגלית:'}{' '}
+              <span className="tabular-nums">
+                {effectiveCoverage.presentCoreCount}/{effectiveCoverage.expectedCoreCount} (
+                {effectiveCoverage.completionPercent}%)
               </span>
-            </>
-          )}
-          {diagnostics.missingAll.length > 0 && (
-            <span className="text-zinc-500">
-              חסרות: <span className="font-semibold text-zinc-800">{diagnostics.missingAll.join(' ')}</span>
             </span>
-          )}
+            {direction === 'rtl' && (
+              <span className="tabular-nums opacity-80">
+                {diagnostics.basePresent}/22 אותיות · {diagnostics.sofiotPresent}/5 סופיות
+              </span>
+            )}
+            {effectiveCoverage.hasNiqqud && (
+              <span className="px-2 py-0.5 rounded bg-white/70 border border-current/15 font-medium">
+                כולל ניקוד
+              </span>
+            )}
+            {effectiveCoverage.hasTaamim && (
+              <span className="px-2 py-0.5 rounded bg-white/70 border border-current/15 font-medium">
+                כולל טעמים
+              </span>
+            )}
+            {effectiveCoverage.hasDigits && (
+              <span className="px-2 py-0.5 rounded bg-white/70 border border-current/15 font-medium">
+                כולל ספרות
+              </span>
+            )}
+            {diagnostics.medianStroke > 0 && (
+              <span className="tabular-nums opacity-75">
+                · עובי קו ממוצע: <span className="font-mono font-medium">{diagnostics.medianStroke.toFixed(1)}px</span>
+              </span>
+            )}
+          </div>
+
+          <div className="flex items-center gap-2 flex-wrap">
+            {effectiveCoverage.missingCore.length > 0 && onAppendImage && (
+              <button
+                type="button"
+                onClick={onAppendImage}
+                className="px-2.5 py-1 rounded-md bg-white border border-amber-300 hover:bg-amber-100 text-amber-950 font-medium flex items-center gap-1 whitespace-nowrap"
+              >
+                <ImagePlus className="w-3.5 h-3.5" />
+                <span>הוסף תמונה להשלמה</span>
+              </button>
+            )}
+            <span className="opacity-70 text-[11px]">
+              לחץ על ציור אות לעריכת קווים או פיצול
+            </span>
+          </div>
         </div>
-        <div className="flex items-center gap-4 text-zinc-500 tabular-nums">
-          <span>לחץ על ציור של אות כדי לערוך את הקווים או לפצל שתי אותיות מחוברות</span>
-        </div>
+
+        {(effectiveCoverage.missingCore.length > 0 || effectiveCoverage.duplicateChars.length > 0) && (
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 pt-1 border-t border-amber-200/80">
+            {effectiveCoverage.missingCore.length > 0 && (
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <span className="font-semibold">
+                  חסרות {effectiveCoverage.missingCore.length} אותיות:
+                </span>
+                <div className="flex items-center gap-1 flex-wrap" dir={direction}>
+                  {effectiveCoverage.missingCore.map((ch) => (
+                    <span
+                      key={ch}
+                      className="inline-flex items-center justify-center min-w-[22px] h-5 px-1 rounded bg-white border border-amber-300 font-bold text-amber-950"
+                    >
+                      {ch}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
+            {effectiveCoverage.duplicateChars.length > 0 && (
+              <div className="flex items-center gap-1.5 flex-wrap text-red-800">
+                <span className="font-semibold">כפילויות ({effectiveCoverage.duplicateChars.length}):</span>
+                <span className="font-bold">{effectiveCoverage.duplicateChars.join(' ')}</span>
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Main Split: Grid + Streamlined Inspector */}
@@ -914,24 +1038,35 @@ export const StageGlyphGrid: React.FC<StageGlyphGridProps> = ({
 
             {/* Everyday Glyph Sizing & Position */}
             <div className="space-y-3">
-              <label className="flex items-center justify-between gap-3">
-                <span className="text-xs text-zinc-700">האות במקלדת</span>
-                <input
-                  type="text"
-                  maxLength={2}
-                  value={selectedGlyph.char}
-                  onChange={(e) => {
-                    const val = e.target.value;
-                    const cp = val.codePointAt(0) ?? selectedGlyph.unicode;
-                    onUpdateGlyph(selectedGlyph.id, {
-                      char: val,
-                      unicode: cp,
-                      name: `uni${cp.toString(16).toUpperCase().padStart(4, '0')}`,
-                    });
-                  }}
-                  className="w-20 px-3 py-1 text-center text-sm font-bold border border-zinc-200 rounded-lg focus:outline-none focus:border-[#2563EB]"
-                />
-              </label>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs text-zinc-700">האות / סימן במקלדת</span>
+                <div className="flex items-center gap-1.5">
+                  <input
+                    type="text"
+                    maxLength={2}
+                    value={selectedGlyph.char}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      const cp = val.codePointAt(0) ?? selectedGlyph.unicode;
+                      onUpdateGlyph(selectedGlyph.id, {
+                        char: val,
+                        unicode: cp,
+                        name: `uni${cp.toString(16).toUpperCase().padStart(4, '0')}`,
+                      });
+                    }}
+                    className="w-16 px-2.5 py-1 text-center text-sm font-bold border border-zinc-200 rounded-lg focus:outline-none focus:border-[#2563EB]"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setPickerTargetGlyphId(selectedGlyph.id)}
+                    className="px-2 py-1 text-xs font-medium border border-zinc-200 bg-zinc-50 hover:bg-zinc-100 rounded-lg text-zinc-800 flex items-center gap-1 whitespace-nowrap"
+                    title="בחר מתוך טבלת אותיות, ניקוד וטעמי המקרא"
+                  >
+                    <Grid className="w-3.5 h-3.5 text-amber-600" />
+                    <span>טבלה</span>
+                  </button>
+                </div>
+              </div>
 
               <div className="space-y-1">
                 <div className="flex items-center justify-between text-xs">
@@ -1259,6 +1394,20 @@ export const StageGlyphGrid: React.FC<StageGlyphGridProps> = ({
           );
         })()}
       </div>
+
+      <UnicodeCharPickerModal
+        isOpen={Boolean(pickerTargetGlyphId)}
+        currentChar={glyphs.find((g) => g.id === pickerTargetGlyphId)?.char}
+        onSelect={(entry) => {
+          if (!pickerTargetGlyphId) return;
+          onUpdateGlyph(pickerTargetGlyphId, {
+            char: entry.char,
+            unicode: entry.codePoint,
+            name: `uni${entry.codePoint.toString(16).toUpperCase().padStart(4, '0')}`,
+          });
+        }}
+        onClose={() => setPickerTargetGlyphId(null)}
+      />
     </div>
   );
 };

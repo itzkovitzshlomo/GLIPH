@@ -672,7 +672,14 @@ export async function compileAllFontFormats(
 
   for (const g of allGlyphs) {
     if (g.unicode === 32 || g.unicode === 0) continue;
-    const isMark = g.unicode >= 0x05b0 && g.unicode <= 0x05c7;
+    const isMark =
+      (g.unicode >= 0x0591 && g.unicode <= 0x05bd) ||
+      g.unicode === 0x05bf ||
+      g.unicode === 0x05c1 ||
+      g.unicode === 0x05c2 ||
+      g.unicode === 0x05c4 ||
+      g.unicode === 0x05c5 ||
+      g.unicode === 0x05c7;
     const isRtlControl = g.unicode === 0x200e || g.unicode === 0x200f;
     const otPath = svgPathToOpentypePath(g.fontPathD);
     const otBbox = otPath.getBoundingBox();

@@ -10,7 +10,10 @@ import {
   XCircle,
   ChevronDown,
   SlidersHorizontal,
+  ImagePlus,
+  ArrowRight,
 } from 'lucide-react';
+import type { FontCoverageReport } from '../lib/glyphCoverage';
 import type { CompileFontResponse, ExtractedGlyph, FontFormat, FontMetadata } from '../types/font';
 import { downloadCompleteFontBundleZip, triggerDownloadAsset } from '../lib/fontExporter';
 
@@ -18,11 +21,14 @@ interface StageExportFormatsProps {
   metadata: FontMetadata;
   compiled: CompileFontResponse | null;
   glyphs: ExtractedGlyph[];
+  coverage?: FontCoverageReport;
   isCompiling: boolean;
   compileError: string | null;
   onChangeMetadata: (next: FontMetadata) => void;
   onCompile: () => void;
   onGoToUpload: () => void;
+  onAppendImage?: () => void;
+  onGoToGlyphs?: () => void;
 }
 
 const DESKTOP_FORMATS: Array<{
@@ -86,11 +92,14 @@ export const StageExportFormats: React.FC<StageExportFormatsProps> = ({
   metadata,
   compiled,
   glyphs,
+  coverage,
   isCompiling,
   compileError,
   onChangeMetadata,
   onCompile,
   onGoToUpload,
+  onAppendImage,
+  onGoToGlyphs,
 }) => {
   const [copiedCss, setCopiedCss] = useState(false);
   const [isZipping, setIsZipping] = useState(false);
@@ -338,6 +347,61 @@ export const StageExportFormats: React.FC<StageExportFormatsProps> = ({
         {compileError && (
           <div className="bg-red-50 border border-red-200 rounded-xl p-4 text-sm text-red-800">
             {compileError}
+          </div>
+        )}
+
+        {coverage && (coverage.missingCore.length > 0 || coverage.duplicateChars.length > 0) && (
+          <div className="bg-amber-50 border border-amber-300 rounded-xl p-4 space-y-2.5 text-xs text-amber-950">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 font-semibold text-sm">
+                <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+                <span>
+                  שים לב לפני ייצוא: הפונט מכיל {coverage.presentCoreCount}/{coverage.expectedCoreCount} אותיות ({coverage.completionPercent}%)
+                </span>
+              </div>
+              <div className="flex items-center gap-2 flex-wrap">
+                {onGoToGlyphs && (
+                  <button
+                    type="button"
+                    onClick={onGoToGlyphs}
+                    className="px-2.5 py-1 rounded-md bg-white border border-amber-300 hover:bg-amber-100 text-amber-950 font-medium flex items-center gap-1 whitespace-nowrap"
+                  >
+                    <ArrowRight className="w-3.5 h-3.5" />
+                    <span>חזור לטבלת אותיות</span>
+                  </button>
+                )}
+                {onAppendImage && (
+                  <button
+                    type="button"
+                    onClick={onAppendImage}
+                    className="px-2.5 py-1 rounded-md bg-amber-600 hover:bg-amber-700 text-white font-medium flex items-center gap-1 whitespace-nowrap"
+                  >
+                    <ImagePlus className="w-3.5 h-3.5" />
+                    <span>הוסף תמונה להשלמה</span>
+                  </button>
+                )}
+              </div>
+            </div>
+            {coverage.missingCore.length > 0 && (
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <span className="font-semibold">חסרות {coverage.missingCore.length} אותיות:</span>
+                <div className="flex items-center gap-1 flex-wrap" dir={coverage.direction}>
+                  {coverage.missingCore.map((ch) => (
+                    <span
+                      key={ch}
+                      className="inline-flex items-center justify-center min-w-[22px] h-5 px-1 rounded bg-white border border-amber-300 font-bold"
+                    >
+                      {ch}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
+            {coverage.duplicateChars.length > 0 && (
+              <div className="text-red-800 font-medium">
+                זוהו תווים כפולים ({coverage.duplicateChars.length}): {coverage.duplicateChars.join(' ')}
+              </div>
+            )}
           </div>
         )}
 

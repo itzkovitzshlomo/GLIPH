@@ -1,6 +1,7 @@
 import svgpath from 'svgpath';
 import type { ExtractedGlyph, KerningPair } from '../types/font';
 import { isMaskBitSet } from './rasterGlyphExtractor';
+import { isHebrewCombiningMark } from './unicodeCatalog';
 
 const SLICES = 48;
 const RASTER_SIZE = 180;
@@ -254,14 +255,32 @@ export function measureOpticalPairGap(
   return minGap;
 }
 
+const NARROW_SPACING_CHARS = new Set(['י', 'ו', 'ז', 'ן', 'I', 'i', 'l', '1', 'j', '!', '|']);
+const PUNCT_COMPACT_CHARS = new Set(['.', ',', ':', ';', "'", '"', '`', '-', '–', '—']);
+const WIDE_ROUND_CHARS = new Set(['ם', 'ס', 'ע', 'צ', 'ש', 'ט', 'מ', 'פ', 'O', 'Q', 'C', 'G', 'M', 'W']);
+
 /**
- * Generates optical pair kerning adjustments for all enabled glyphs.
+ * Computes an ideal optical inter-glyph gap completely offline from the font's own glyph widths.
+ */
+export function computeSmartTargetOpticalGap(glyphs: ExtractedGlyph[], fallback = 125): number {
+  const widths = glyphs
+    .filter((g) => g.enabled && !isHebrewCombiningMark(g.char) && g.advanceWidth > 60)
+    .map((g) => g.advanceWidth)
+    .sort((a, b) => a - b);
+  if (widths.length < 3) return fallback;
+  const medianW = widths[Math.floor(widths.length * 0.5)];
+  // Ideal visual gap between vertical stems is roughly ~21% of median glyph advance width
+  return Math.max(85, Math.min(180, Math.round((medianW * 0.21) / 5) * 5));
+}
+
+/**
+ * Generates optical pair kerning adjustments for all enabled glyphs (100% offline).
  */
 export function generateAutomaticKerningPairs(
   glyphs: ExtractedGlyph[],
   options: {
     direction: 'rtl' | 'ltr';
-    targetOpticalGap?: number; // ideal visual space between contours in UPM (default ~125)
+    targetOpticalGap?: number; // ideal visual space between contours in UPM (default adaptive ~125)
     maxPairs?: number;
   }
 ): KerningPair[] {
@@ -269,12 +288,13 @@ export function generateAutomaticKerningPairs(
     (g) =>
       g.enabled &&
       g.char.trim().length > 0 &&
+      !isHebrewCombiningMark(g.char) &&
       (g.fontPathD.trim().length > 0 || (g.glyphMode === 'raster' && Boolean(g.rasterMask && g.rasterFrame)))
   );
   if (active.length < 2) return [];
 
-  const targetGap = options.targetOpticalGap ?? 125;
-  const maxPairs = options.maxPairs ?? 240;
+  const targetGap = options.targetOpticalGap ?? computeSmartTargetOpticalGap(active, 125);
+  const maxPairs = options.maxPairs ?? 280;
 
   // Deduplicate by char
   const uniqueGlyphs: ExtractedGlyph[] = [];
@@ -297,8 +317,12 @@ export function generateAutomaticKerningPairs(
 
       // Desired delta so optical contour distance approaches targetGap
       let delta = Math.round(targetGap - rawGap);
+      // Protect Lamed from colliding into left neighbor in RTL
+      if (options.direction === 'rtl' && right.char === 'ל') {
+        delta = Math.max(-90, delta);
+      }
       // Clamp extreme adjustments to keep kerning natural and readable
-      delta = Math.max(-185, Math.min(95, delta));
+      delta = Math.max(-180, Math.min(95, delta));
 
       // Round to nearest 5 UPM for clean typographic increments
       delta = Math.round(delta / 5) * 5;
@@ -323,12 +347,22 @@ export function generateAutomaticKerningPairs(
 }
 
 /**
- * Adjusts glyph left/right sidebearings optically based on average contour edge density.
+ * Adjusts glyph left/right sidebearings optically based on average contour edge density
+ * and script-aware rules (100% offline).
  */
 export function optimizeOpticalSidebearings(
   glyph: ExtractedGlyph,
   targetSideBearing: number
 ): { leftSideBearing: number; rightSideBearing: number; advanceWidth: number } {
+  // Combining marks (Niqqud & Ta'amim) sit directly over/under host letters with zero advance width
+  if (isHebrewCombiningMark(glyph.char)) {
+    return {
+      leftSideBearing: 0,
+      rightSideBearing: 0,
+      advanceWidth: 0,
+    };
+  }
+
   const prof = computeGlyphProfile(glyph);
   const allLeft = prof.leftEdges.filter(Number.isFinite);
   const allRight = prof.rightEdges.filter(Number.isFinite);
@@ -373,7 +407,15 @@ export function optimizeOpticalSidebearings(
   const overhangL = Math.max(0, medL - minL);
   const overhangR = Math.max(0, medR - minR);
 
-  const safeTarget = Math.max(20, Math.round(targetSideBearing));
+  let safeTarget = Math.max(20, Math.round(targetSideBearing));
+  if (PUNCT_COMPACT_CHARS.has(glyph.char)) {
+    safeTarget = Math.max(18, Math.round(safeTarget * 0.62));
+  } else if (NARROW_SPACING_CHARS.has(glyph.char)) {
+    safeTarget = Math.max(24, Math.round(safeTarget * 0.86));
+  } else if (WIDE_ROUND_CHARS.has(glyph.char)) {
+    safeTarget = Math.max(22, Math.round(safeTarget * 0.94));
+  }
+
   const isLamed = glyph.char === 'ל';
   const maxPull = isLamed ? Math.min(18, safeTarget * 0.22) : Math.min(32, safeTarget * 0.4);
   const weight = isLamed ? 0.14 : 0.25;

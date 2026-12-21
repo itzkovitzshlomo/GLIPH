@@ -70,11 +70,14 @@ import {
 } from './lib/localProjectFile';
 import {
   computeGlyphProfile,
+  computeSmartTargetOpticalGap,
   generateAutomaticKerningPairs,
   measureOpticalPairGap,
   optimizeOpticalSidebearings,
 } from './lib/autoKerning';
 import { recognizeGlyphsLocally } from './lib/localGlyphClassifier';
+import { computeFontCoverage } from './lib/glyphCoverage';
+import { isHebrewCombiningMark } from './lib/unicodeCatalog';
 import { generateBlurrySampleSpecimen } from './lib/sampleGenerator';
 import { loadCompiledFontIntoDocument, requestCompileFont } from './lib/fontExporter';
 import { StageUploadAndClean } from './components/StageUploadAndClean';
@@ -318,6 +321,7 @@ export default function App() {
   const pendingAutoRecognizeRef = useRef(false);
   const recognizeSeqRef = useRef(0);
   const localFileInputRef = useRef<HTMLInputElement>(null);
+  const appendImageInputRef = useRef<HTMLInputElement>(null);
   const segmentationSigRef = useRef<string>('');
   const smoothTraceSigRef = useRef<string>('');
   const lastSentSourceRef = useRef<string | null | undefined>(undefined);
@@ -1314,6 +1318,162 @@ export default function App() {
     reader.readAsDataURL(file);
   };
 
+  /**
+   * Appends glyphs extracted from an additional image WITHOUT deleting or overwriting existing glyphs
+   * (e.g. combining letters from image 1 with numbers, punctuation, or Niqqud from image 2).
+   */
+  const handleAppendImageFile = (file: File) => {
+    if (!file || file.name.toLowerCase().endsWith('.glyphcraft')) return;
+    const reader = new FileReader();
+    reader.onload = async () => {
+      const dataUrl = typeof reader.result === 'string' ? reader.result : null;
+      if (!dataUrl) return;
+
+      pushUndoSnapshot('append-image');
+      setIsProcessing(true);
+      setProcessError(null);
+      try {
+        const proc = await preprocessImageForFont(dataUrl, cleanup);
+        const extraImg =
+          (await loadImageElement(proc.originalUpscaledDataUrl).catch(() => null)) ??
+          (await loadImageElement(proc.cleanedDataUrl).catch(() => null));
+        const extraCanvas = fontMode === 'raster' ? canvasFromImageElement(extraImg) : null;
+
+        const segments = extractGlyphBoundingBoxes(proc.binary, proc.width, proc.height, {
+          singleGlyphMode,
+          direction,
+        });
+
+        if (segments.length === 0) {
+          setProcessError('לא זוהו תווים בתמונה הנוספת. נסה להגביר ניגודיות או להקטין רעש.');
+          return;
+        }
+
+        const stamp = Date.now().toString(36);
+        const baseIdx = glyphsRef.current.length;
+        const addedGlyphs: ExtractedGlyph[] = segments.map((seg, i) => {
+          const uniqueId = `glyph-${baseIdx + i}-${stamp}`;
+          const fallbackChar =
+            direction === 'rtl'
+              ? DEFAULT_HEBREW_FALLBACK[(baseIdx + i) % DEFAULT_HEBREW_FALLBACK.length]
+              : DEFAULT_LATIN_FALLBACK[(baseIdx + i) % DEFAULT_LATIN_FALLBACK.length];
+
+          if (fontMode === 'raster' && extraCanvas) {
+            const rg = buildRasterGlyphFromBox({
+              sourceCanvas: extraCanvas,
+              bbox: seg.bbox,
+              rowBaselineY: seg.rowBaselineY,
+              rowCapHeight: seg.rowCapHeight,
+              index: baseIdx + i,
+              char: fallbackChar,
+              settings: smooth,
+              removeBg: rasterRemoveBg,
+              bgTolerance: rasterBgTolerance,
+            });
+            return { ...rg, id: uniqueId, enabled: true, manuallyLabeled: false };
+          }
+
+          const vg = vectorizeGlyphFromBinary(
+            proc.binary,
+            proc.width,
+            proc.height,
+            seg.bbox,
+            seg.rowBaselineY,
+            seg.rowCapHeight,
+            baseIdx + i,
+            fallbackChar,
+            smooth,
+            extraImg,
+            0,
+            100
+          );
+          return {
+            ...vg,
+            id: uniqueId,
+            contours: vg.contours.map((c, ci) => ({ ...c, id: `c-${stamp}-${i}-${ci}` })),
+            enabled: true,
+            manuallyLabeled: false,
+          };
+        });
+
+        // Lock existing glyphs so local offline recognition only labels the newly appended glyphs
+        const existingLocked = glyphsRef.current.map((g) => ({
+          ...g,
+          manuallyLabeled: true,
+        }));
+        const combinedRaw = [...existingLocked, ...addedGlyphs];
+        const newIdSet = new Set(addedGlyphs.map((g) => g.id));
+
+        const hits = recognizeGlyphsLocally(combinedRaw, direction, newIdSet);
+        const hitMap = new Map(hits.map((h) => [h.id, h]));
+
+        const combinedLabeled = [...glyphsRef.current, ...addedGlyphs].map((g) => {
+          const hit = hitMap.get(g.id);
+          if (!hit) return g;
+          const cp = hit.char.codePointAt(0) ?? g.unicode;
+          const isMark = isHebrewCombiningMark(hit.char);
+          return {
+            ...g,
+            char: hit.char,
+            unicode: cp,
+            name: `uni${cp.toString(16).toUpperCase().padStart(4, '0')}`,
+            aiConfidence: hit.confidence,
+            ...(isMark ? { leftSideBearing: 0, rightSideBearing: 0, advanceWidth: 0 } : {}),
+          };
+        });
+
+        // Keep refs synchronized and run adaptive offline spacing across the combined font
+        const spaced = combinedLabeled.map((g, idx) => {
+          assignedCharsRef.current[idx] = g.char;
+          if (!g.enabled) return g;
+          if (isHebrewCombiningMark(g.char)) {
+            leftBearingsRef.current[idx] = 0;
+            rightBearingsRef.current[idx] = 0;
+            return { ...g, leftSideBearing: 0, rightSideBearing: 0, advanceWidth: 0 };
+          }
+          const opt = optimizeOpticalSidebearings(g, (g.customSmooth ?? smooth).sideBearing);
+          leftBearingsRef.current[idx] = opt.leftSideBearing;
+          rightBearingsRef.current[idx] = opt.rightSideBearing;
+          const updated: ExtractedGlyph = {
+            ...g,
+            leftSideBearing: opt.leftSideBearing,
+            rightSideBearing: opt.rightSideBearing,
+          };
+          if (isRasterGlyph(updated)) {
+            return updateRasterGlyphMetrics(updated, g.customSmooth ?? smooth);
+          }
+          const rebuilt = rebuildFontPathD(updated, g.customSmooth ?? smooth);
+          return {
+            ...updated,
+            fontPathD: rebuilt.fontPathD,
+            advanceWidth: opt.advanceWidth,
+            rightSideBearing: opt.rightSideBearing,
+          };
+        });
+
+        const smartGap = computeSmartTargetOpticalGap(spaced, targetOpticalGap);
+        setTargetOpticalGap(smartGap);
+        setGlyphs(spaced);
+        setBoxes(spaced.map((g) => g.bbox));
+        setKerningPairs(
+          generateAutomaticKerningPairs(spaced, { direction, targetOpticalGap: smartGap })
+        );
+        setCompiled(null);
+        setProjectNotice(
+          `נוספו ${addedGlyphs.length} תווים מהתמונה "${file.name}" בלי למחוק את התווים הקודמים.`
+        );
+        setActiveTab('glyphs');
+      } catch (err) {
+        setProcessError(
+          err instanceof Error ? err.message : 'שגיאה בעיבוד התמונה הנוספת.'
+        );
+      } finally {
+        setIsProcessing(false);
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+
   const handleLoadSample = (mode: 'hebrew' | 'latin') => {
     const sample = generateBlurrySampleSpecimen(mode);
     assignedCharsRef.current = sample.chars;
@@ -1390,6 +1550,18 @@ export default function App() {
           assignedCharsRef.current[idx] = patch.char;
           if (patch.manuallyLabeled === undefined) {
             nextGlyph.manuallyLabeled = true;
+          }
+          // Combining marks (Niqqud & Ta'amim) sit directly over/under letters with zero advance width
+          if (
+            isHebrewCombiningMark(patch.char) &&
+            patch.advanceWidth === undefined &&
+            patch.leftSideBearing === undefined
+          ) {
+            nextGlyph.leftSideBearing = 0;
+            nextGlyph.rightSideBearing = 0;
+            nextGlyph.advanceWidth = 0;
+            leftBearingsRef.current[idx] = 0;
+            rightBearingsRef.current[idx] = 0;
           }
         }
         if (patch.verticalOffset !== undefined) {
@@ -2078,6 +2250,9 @@ export default function App() {
           leftSideBearing: opt.leftSideBearing,
           rightSideBearing: opt.rightSideBearing,
         };
+        if (isHebrewCombiningMark(g.char)) {
+          return { ...updated, advanceWidth: 0, leftSideBearing: 0, rightSideBearing: 0 };
+        }
         if (isRasterGlyph(updated)) {
           return updateRasterGlyphMetrics(updated, g.customSmooth ?? smooth);
         }
@@ -2089,15 +2264,18 @@ export default function App() {
           rightSideBearing: opt.rightSideBearing,
         };
       });
+      const smartGap = computeSmartTargetOpticalGap(next, targetOpticalGap);
+      setTargetOpticalGap(smartGap);
       setKerningPairs(
         generateAutomaticKerningPairs(next, {
           direction,
-          targetOpticalGap,
+          targetOpticalGap: smartGap,
         })
       );
       return next;
     });
     setCompiled(null);
+    setProjectNotice('בוצע ריווח וקרנינג אופטי אוטומטי אופליין בין כל האותיות.');
   };
 
   const handleAutoOptimizeSingleGlyphSpacing = (glyphId: string) => {
@@ -2384,6 +2562,10 @@ export default function App() {
   ];
 
   const hasGlyphs = glyphs.length > 0;
+  const fontCoverage = useMemo(
+    () => computeFontCoverage(glyphs, direction),
+    [glyphs, direction]
+  );
 
   return (
     <div
@@ -2410,6 +2592,19 @@ export default function App() {
           const f = e.target.files?.[0];
           if (f) {
             void handleLocalProjectBrowserFileSelected(f);
+          }
+          e.target.value = '';
+        }}
+      />
+      <input
+        ref={appendImageInputRef}
+        type="file"
+        accept="image/*"
+        className="hidden"
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          if (f) {
+            handleAppendImageFile(f);
           }
           e.target.value = '';
         }}
@@ -2576,6 +2771,19 @@ export default function App() {
             <Upload className="w-3 h-3 text-[#b8b8b8]" />
             <span>פתיחה</span>
           </button>
+
+          {hasGlyphs && (
+            <button
+              type="button"
+              disabled={isProcessing}
+              onClick={() => appendImageInputRef.current?.click()}
+              className="adobe-btn px-2.5 py-1 text-[11px] font-medium flex items-center gap-1 whitespace-nowrap border-[#2680eb]/60 text-[#89c4ff]"
+              title="הוסף תמונה נוספת (למשל ספרות, פיסוק או אותיות חסרות) בלי למחוק את התווים הקיימים"
+            >
+              <ImageIcon className="w-3 h-3 text-[#6cb0ff]" />
+              <span>הוסף תמונה</span>
+            </button>
+          )}
 
           <button
             type="button"
@@ -2884,11 +3092,15 @@ export default function App() {
           <StageGlyphGrid
             glyphs={glyphs}
             smoothSettings={smooth}
+            direction={direction}
+            coverage={fontCoverage}
             isRecognizingAi={isRecognizingAi}
             onUpdateGlyph={handleUpdateGlyph}
             onChangeSmooth={setSmooth}
             onBulkAssignSequence={handleBulkAssignSequence}
             onRunAiRecognize={handleRunAiRecognize}
+            onAutoSpaceAll={handleAutoSidebearings}
+            onAppendImage={() => appendImageInputRef.current?.click()}
             onGoToUpload={() => setActiveTab('upload')}
             onGoToKerning={() => setActiveTab('kerning')}
             onGoToPreview={() => setActiveTab('preview')}
@@ -2959,6 +3171,7 @@ export default function App() {
             metadata={metadata}
             compiled={compiled}
             glyphs={glyphs}
+            coverage={fontCoverage}
             isCompiling={isCompiling}
             compileError={compileError}
             onChangeMetadata={(next) => {
@@ -2967,6 +3180,8 @@ export default function App() {
             }}
             onCompile={compileCurrentFont}
             onGoToUpload={() => setActiveTab('upload')}
+            onAppendImage={() => appendImageInputRef.current?.click()}
+            onGoToGlyphs={() => setActiveTab('glyphs')}
           />
         )}
         </main>
@@ -2980,6 +3195,19 @@ export default function App() {
               ? `${glyphs.filter((g) => g.enabled).length} / ${glyphs.length} תווים פעילים`
               : 'לא נטענה תמונה'}
           </span>
+          {hasGlyphs && fontCoverage.missingCore.length > 0 && (
+            <>
+              <span className="text-[#525252]">|</span>
+              <button
+                type="button"
+                onClick={() => setActiveTab('glyphs')}
+                className="text-amber-400 hover:underline font-medium"
+                title={`חסרות: ${fontCoverage.missingCore.join(', ')}`}
+              >
+                חסרות {fontCoverage.missingCore.length} אותיות
+              </button>
+            </>
+          )}
           <span className="text-[#525252]">|</span>
           <span>{fontMode === 'raster' ? 'תמונה מקורית' : 'וקטור (OTF/TTF)'}</span>
           <span className="text-[#525252]">|</span>
@@ -2990,7 +3218,7 @@ export default function App() {
             Ctrl+Z ביטול ({undoStack.length}) · Ctrl+Shift+Z חזרה ({redoStack.length})
           </span>
           <span className="text-[#525252] hidden sm:inline">|</span>
-          <span>GlyphCraft v{desktopUpdater?.currentVersion || '1.4.0'}</span>
+          <span>GlyphCraft v{desktopUpdater?.currentVersion || '1.5.0'}</span>
         </div>
       </footer>
 

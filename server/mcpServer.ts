@@ -1484,7 +1484,7 @@ export class McpWorkspaceHub {
         },
         serverInfo: {
           name: 'glyphcraft-font-studio',
-          version: '1.4.0',
+          version: '1.5.0',
         },
         instructions:
           'You are connected live to GlyphCraft Font Studio. Call get_workspace_status and list_glyphs to inspect the active font, edit glyphs/contours/kerning/metadata continuously, navigate the studio UI, and compile/QA OpenType fonts.',
@@ -1660,7 +1660,7 @@ export function attachMcpRoutes(
   app.get('/mcp', (_req: Request, res: Response) => {
     res.json({
       name: 'glyphcraft-font-studio',
-      version: '1.4.0',
+      version: '1.5.0',
       protocolVersion: PROTOCOL_VERSION,
       transport: 'streamable-http',
       sseEndpoint: '/sse',

@@ -40,7 +40,9 @@ import {
   Maximize2,
   Wand2,
   CornerDownRight,
+  Grid,
 } from 'lucide-react';
+import { UnicodeCharPickerModal } from './UnicodeCharPickerModal';
 import {
   addAnchorPointAtPosition,
   deleteAnchorPointFromContours,
@@ -195,6 +197,7 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
   const [contextSampleText, setContextSampleText] = useState('');
   const [showAdvancedSmooth, setShowAdvancedSmooth] = useState(false);
   const [metricsNudgeStep, setMetricsNudgeStep] = useState<number>(10);
+  const [showCharPicker, setShowCharPicker] = useState(false);
 
   const outlineSvgRef = useRef<SVGSVGElement>(null);
   const metricsSvgRef = useRef<SVGSVGElement>(null);
@@ -2382,24 +2385,35 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
             {/* Character & Box Split / Merge */}
             <div className="space-y-2.5">
               <div className="grid grid-cols-2 gap-3">
-                <label className="block space-y-1">
-                  <span className="text-xs text-zinc-600">תו משויך</span>
-                  <input
-                    type="text"
-                    maxLength={2}
-                    value={glyph.char}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      const cp = val.codePointAt(0) ?? glyph.unicode;
-                      onUpdateGlyph(glyph.id, {
-                        char: val,
-                        unicode: cp,
-                        name: `uni${cp.toString(16).toUpperCase().padStart(4, '0')}`,
-                      });
-                    }}
-                    className="w-full px-3 py-1.5 text-base font-bold border border-zinc-200 rounded-lg focus:outline-none focus:border-[#2563EB]"
-                  />
-                </label>
+                <div className="space-y-1">
+                  <span className="text-xs text-zinc-600 block">תו משויך</span>
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      type="text"
+                      maxLength={2}
+                      value={glyph.char}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        const cp = val.codePointAt(0) ?? glyph.unicode;
+                        onUpdateGlyph(glyph.id, {
+                          char: val,
+                          unicode: cp,
+                          name: `uni${cp.toString(16).toUpperCase().padStart(4, '0')}`,
+                        });
+                      }}
+                      className="flex-1 min-w-0 px-3 py-1.5 text-base font-bold border border-zinc-200 rounded-lg focus:outline-none focus:border-[#2563EB]"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowCharPicker(true)}
+                      className="px-2 py-2 text-xs font-medium border border-zinc-200 bg-zinc-50 hover:bg-zinc-100 rounded-lg text-zinc-800 flex items-center gap-1 shrink-0"
+                      title="בחר מתוך טבלת אותיות, ניקוד וטעמי המקרא"
+                    >
+                      <Grid className="w-3.5 h-3.5 text-amber-600" />
+                      <span>טבלה</span>
+                    </button>
+                  </div>
+                </div>
                 <label className="block space-y-1">
                   <span className="text-xs text-zinc-600">כלול בפונט</span>
                   <button
@@ -3159,6 +3173,19 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
           </div>
         </div>
       </div>
+
+      <UnicodeCharPickerModal
+        isOpen={showCharPicker}
+        currentChar={glyph.char}
+        onSelect={(entry) => {
+          onUpdateGlyph(glyph.id, {
+            char: entry.char,
+            unicode: entry.codePoint,
+            name: `uni${entry.codePoint.toString(16).toUpperCase().padStart(4, '0')}`,
+          });
+        }}
+        onClose={() => setShowCharPicker(false)}
+      />
     </div>
   );
 };
