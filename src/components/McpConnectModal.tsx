@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Check, Copy, Plug, RefreshCw, Terminal, X } from 'lucide-react';
+import { useI18n } from '../lib/i18n';
 import type { McpServerStatusSnapshot } from '../../server/mcpTypes';
 
 interface McpConnectModalProps {
@@ -17,6 +18,7 @@ export const McpConnectModal: React.FC<McpConnectModalProps> = ({
   onUpdateDesktopConfig,
   onClose,
 }) => {
+  const { tr, dir } = useI18n();
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [portInput, setPortInput] = useState('47831');
   const [savingPort, setSavingPort] = useState(false);
@@ -101,7 +103,7 @@ export const McpConnectModal: React.FC<McpConnectModalProps> = ({
   return (
     <div
       className="fixed inset-0 z-50 bg-zinc-950/60 backdrop-blur-[2px] flex items-center justify-center p-4"
-      dir="rtl"
+      dir={dir}
       onClick={onClose}
     >
       <div
@@ -114,10 +116,13 @@ export const McpConnectModal: React.FC<McpConnectModalProps> = ({
             <Plug className="w-5 h-5 text-[#2563EB]" />
             <div>
               <h2 className="text-base font-semibold text-zinc-950">
-                חיבור רציף ל-Claude (MCP מובנה)
+                {tr('חיבור רציף ל-Claude (MCP מובנה)', 'Continuous Claude Integration (Built-in MCP)')}
               </h2>
               <p className="text-xs text-zinc-500">
-                מאפשר ל-Claude לקרוא, לתקן אותיות, לחבר חלקים, לכוונן קרנינג ולקמפל פונטים בזמן אמת
+                {tr(
+                  'מאפשר ל-Claude לקרוא, לתקן אותיות, לחבר חלקים, לכוונן קרנינג ולקמפל פונטים בזמן אמת',
+                  'Lets Claude inspect, refine glyphs, merge parts, tune kerning, and compile fonts in real time'
+                )}
               </p>
             </div>
           </div>
@@ -126,7 +131,7 @@ export const McpConnectModal: React.FC<McpConnectModalProps> = ({
             type="button"
             onClick={onClose}
             className="p-2 text-zinc-500 hover:text-zinc-900 hover:bg-zinc-100 rounded-lg transition-colors"
-            aria-label="סגור"
+            aria-label={tr('סגור', 'Close')}
           >
             <X className="w-4 h-4" />
           </button>
@@ -144,7 +149,7 @@ export const McpConnectModal: React.FC<McpConnectModalProps> = ({
                   }`}
                 />
                 <span className="text-sm font-semibold text-zinc-900">
-                  {running ? 'שרת ה-MCP פעיל ומוכן לעבודה' : 'שרת ה-MCP מושהה'}
+                  {running ? tr('שרת ה-MCP פעיל ומוכן לעבודה', 'MCP server is running and ready') : tr('שרת ה-MCP מושהה', 'MCP server is paused')}
                 </span>
               </div>
               <div className="text-xs text-zinc-600 font-mono" dir="ltr">
@@ -152,11 +157,12 @@ export const McpConnectModal: React.FC<McpConnectModalProps> = ({
               </div>
               {status?.workspaceSummary && (
                 <div className="text-xs text-zinc-500 tabular-nums pt-0.5">
-                  פרויקט פעיל: <span className="font-medium text-zinc-800">{status.workspaceSummary.projectName}</span>
+                  {tr('פרויקט פעיל:', 'Active project:')}{' '}
+                  <span className="font-medium text-zinc-800">{status.workspaceSummary.projectName}</span>
                   {' · '}
-                  {status.workspaceSummary.enabledGlyphCount}/{status.workspaceSummary.glyphCount} אותיות
+                  {status.workspaceSummary.enabledGlyphCount}/{status.workspaceSummary.glyphCount} {tr('אותיות', 'glyphs')}
                   {' · '}
-                  {status.workspaceSummary.kernPairCount} זוגות קרנינג
+                  {status.workspaceSummary.kernPairCount} {tr('זוגות קרנינג', 'kern pairs')}
                 </div>
               )}
             </div>
@@ -168,7 +174,7 @@ export const McpConnectModal: React.FC<McpConnectModalProps> = ({
                 className="px-3 py-1.5 text-xs font-medium border border-zinc-300 bg-white hover:bg-zinc-100 text-zinc-800 rounded-lg flex items-center gap-1.5"
               >
                 <RefreshCw className="w-3.5 h-3.5" />
-                <span>רענן</span>
+                <span>{tr('רענן', 'Refresh')}</span>
               </button>
 
               {isDesktop && onUpdateDesktopConfig && (
@@ -181,7 +187,7 @@ export const McpConnectModal: React.FC<McpConnectModalProps> = ({
                       : 'border-[#2563EB] bg-[#2563EB] text-white'
                   }`}
                 >
-                  {running ? 'השהה שרת' : 'הפעל שרת'}
+                  {running ? tr('השהה שרת', 'Pause Server') : tr('הפעל שרת', 'Start Server')}
                 </button>
               )}
             </div>
@@ -190,9 +196,14 @@ export const McpConnectModal: React.FC<McpConnectModalProps> = ({
           {isDesktop && onUpdateDesktopConfig && (
             <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 border border-zinc-200 rounded-xl bg-white">
               <div>
-                <div className="text-xs font-semibold text-zinc-800">פורט מקומי קבוע (Localhost)</div>
+                <div className="text-xs font-semibold text-zinc-800">
+                  {tr('פורט מקומי קבוע (Localhost)', 'Fixed local port (Localhost)')}
+                </div>
                 <div className="text-[11px] text-zinc-500">
-                  פורט קבוע מאפשר ל-Claude להישאר מחובר אוטומטית בכל פתיחה מחדש של התוכנה
+                  {tr(
+                    'פורט קבוע מאפשר ל-Claude להישאר מחובר אוטומטית בכל פתיחה מחדש של התוכנה',
+                    'A fixed port keeps Claude connected automatically every time the app restarts'
+                  )}
                 </div>
               </div>
               <div className="flex items-center gap-2" dir="ltr">
@@ -210,7 +221,7 @@ export const McpConnectModal: React.FC<McpConnectModalProps> = ({
                   onClick={() => void handleSavePort()}
                   className="px-3 py-1.5 text-xs font-semibold bg-zinc-900 hover:bg-zinc-800 text-white rounded-lg disabled:opacity-50"
                 >
-                  {savingPort ? 'שומר...' : 'החל פורט'}
+                  {savingPort ? tr('שומר...', 'Saving...') : tr('החל פורט', 'Apply Port')}
                 </button>
               </div>
             </div>
@@ -222,7 +233,7 @@ export const McpConnectModal: React.FC<McpConnectModalProps> = ({
               <div className="flex items-center gap-2">
                 <Terminal className="w-4 h-4 text-[#2563EB]" />
                 <h3 className="text-xs font-semibold text-zinc-900">
-                  1. חיבור מהיר ל-Claude Code (פקודת טרמינל אחת)
+                  {tr('1. חיבור מהיר ל-Claude Code (פקודת טרמינל אחת)', '1. Quick connect for Claude Code (single terminal command)')}
                 </h3>
               </div>
               <button
@@ -235,7 +246,7 @@ export const McpConnectModal: React.FC<McpConnectModalProps> = ({
                 ) : (
                   <Copy className="w-3.5 h-3.5" />
                 )}
-                <span>{copiedKey === 'claude-code' ? 'הועתק' : 'העתק פקודה'}</span>
+                <span>{copiedKey === 'claude-code' ? tr('הועתק', 'Copied') : tr('העתק פקודה', 'Copy Command')}</span>
               </button>
             </div>
             <pre
@@ -251,10 +262,18 @@ export const McpConnectModal: React.FC<McpConnectModalProps> = ({
             <div className="flex items-center justify-between gap-2">
               <div>
                 <h3 className="text-xs font-semibold text-zinc-900">
-                  2. הגדרה ל-Claude Desktop (claude_desktop_config.json) — גשר מובנה ישיר
+                  {tr(
+                    '2. הגדרה ל-Claude Desktop (claude_desktop_config.json) — גשר מובנה ישיר',
+                    '2. Claude Desktop config (claude_desktop_config.json) — direct built-in bridge'
+                  )}
                 </h3>
                 <p className="text-[11px] text-zinc-500 mt-0.5">
-                  עובד ישירות מול התוכנה הפתוחה, וגם ישירות על קובצי <code className="font-mono">.glyphcraft</code> כשהתוכנה סגורה.
+                  {tr(
+                    'עובד ישירות מול התוכנה הפתוחה, וגם ישירות על קובצי ',
+                    'Works live with the open app, and directly on '
+                  )}
+                  <code className="font-mono">.glyphcraft</code>{' '}
+                  {tr('כשהתוכנה סגורה.', 'files even when closed.')}
                 </p>
               </div>
               <button
@@ -267,7 +286,7 @@ export const McpConnectModal: React.FC<McpConnectModalProps> = ({
                 ) : (
                   <Copy className="w-3.5 h-3.5" />
                 )}
-                <span>{copiedKey === 'stdio-cfg' ? 'הועתק' : 'העתק JSON'}</span>
+                <span>{copiedKey === 'stdio-cfg' ? tr('הועתק', 'Copied') : tr('העתק JSON', 'Copy JSON')}</span>
               </button>
             </div>
             <pre
@@ -282,7 +301,8 @@ export const McpConnectModal: React.FC<McpConnectModalProps> = ({
           <div className="space-y-2 border border-zinc-200 rounded-xl p-4">
             <div className="flex items-center justify-between gap-2">
               <h3 className="text-xs font-semibold text-zinc-900">
-                3. חיבור HTTP אוניברסלי (mcp-remote / SSE: <span className="font-mono">/sse</span>)
+                {tr('3. חיבור HTTP אוניברסלי (mcp-remote / SSE: ', '3. Universal HTTP connection (mcp-remote / SSE: ')}
+                <span className="font-mono">/sse</span>)
               </h3>
               <button
                 type="button"
@@ -294,7 +314,7 @@ export const McpConnectModal: React.FC<McpConnectModalProps> = ({
                 ) : (
                   <Copy className="w-3.5 h-3.5" />
                 )}
-                <span>{copiedKey === 'http-cfg' ? 'הועתק' : 'העתק JSON'}</span>
+                <span>{copiedKey === 'http-cfg' ? tr('הועתק', 'Copied') : tr('העתק JSON', 'Copy JSON')}</span>
               </button>
             </div>
             <pre
@@ -308,7 +328,9 @@ export const McpConnectModal: React.FC<McpConnectModalProps> = ({
           {/* Recent Claude Tool Activity */}
           {status?.activityLog && status.activityLog.length > 0 && (
             <div className="space-y-2 border border-zinc-200 rounded-xl p-4">
-              <h3 className="text-xs font-semibold text-zinc-900">פעילות אחרונה מ-Claude</h3>
+              <h3 className="text-xs font-semibold text-zinc-900">
+                {tr('פעילות אחרונה מ-Claude', 'Recent Claude Activity')}
+              </h3>
               <div className="divide-y divide-zinc-100 max-h-40 overflow-y-auto text-xs">
                 {status.activityLog.map((item) => (
                   <div key={item.id} className="py-1.5 flex items-center justify-between gap-3">

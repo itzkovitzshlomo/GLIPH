@@ -26,6 +26,7 @@ import {
 } from 'lucide-react';
 import { measureSvgPathBounds } from '../lib/vectorSmoother';
 import { computeFontCoverage, type FontCoverageReport } from '../lib/glyphCoverage';
+import { useI18n } from '../lib/i18n';
 import { UnicodeCharPickerModal } from './UnicodeCharPickerModal';
 import type { SplitAxis, SplitDirection } from '../lib/glyphExtractor';
 import type { ExtractedGlyph, VectorSmoothSettings } from '../types/font';
@@ -79,6 +80,7 @@ export const StageGlyphGrid: React.FC<StageGlyphGridProps> = ({
   onMergeWithNext,
   onDeleteGlyph,
 }) => {
+  const { tr } = useI18n();
   const [selectedId, setSelectedId] = useState<string>(glyphs[0]?.id ?? '');
   const [searchQuery, setSearchQuery] = useState('');
   const [filterMode, setFilterMode] = useState<'all' | 'issues'>('all');
@@ -144,9 +146,14 @@ export const StageGlyphGrid: React.FC<StageGlyphGridProps> = ({
     return (
       <div className="bg-white border border-zinc-200 rounded-xl p-12 text-center space-y-4">
         <div className="space-y-1.5">
-          <p className="text-base font-semibold text-zinc-900">אין אותיות לעריכה עדיין</p>
+          <p className="text-base font-semibold text-zinc-900">
+            {tr('אין אותיות לעריכה עדיין', 'No glyphs to edit yet')}
+          </p>
           <p className="text-sm text-zinc-500">
-            העלה תמונה או טען דוגמה בשלב הראשון כדי להתחיל לערוך ולשייך אותיות.
+            {tr(
+              'העלה תמונה או טען דוגמה בשלב הראשון כדי להתחיל לערוך ולשייך אותיות.',
+              'Upload an image or load a sample in Step 1 to start editing and assigning glyphs.'
+            )}
           </p>
         </div>
         <button
@@ -154,7 +161,7 @@ export const StageGlyphGrid: React.FC<StageGlyphGridProps> = ({
           onClick={onGoToUpload}
           className="px-4 py-2 text-sm font-medium bg-[#09090B] hover:bg-zinc-800 text-white rounded-lg transition-colors"
         >
-          חזור לשלב 1: תמונה וניקוי
+          {tr('חזור לשלב 1: תמונה וניקוי', 'Back to Step 1: Image & Clean')}
         </button>
       </div>
     );
@@ -166,13 +173,13 @@ export const StageGlyphGrid: React.FC<StageGlyphGridProps> = ({
       <div className="bg-white border border-zinc-200 rounded-xl px-5 py-3.5 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2.5 flex-wrap">
           <div className="relative">
-            <Search className="w-3.5 h-3.5 text-zinc-400 absolute right-3 top-1/2 -translate-y-1/2" />
+            <Search className="w-3.5 h-3.5 text-zinc-400 absolute start-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="חפש אות..."
-              className="pr-8 pl-3 py-1.5 text-xs border border-zinc-200 rounded-lg focus:outline-none focus:border-[#2563EB] w-36"
+              placeholder={tr('חפש אות...', 'Search glyph...')}
+              className="ps-8 pe-3 py-1.5 text-xs border border-zinc-200 rounded-lg focus:outline-none focus:border-[#2563EB] w-36"
             />
           </div>
 
@@ -185,7 +192,7 @@ export const StageGlyphGrid: React.FC<StageGlyphGridProps> = ({
                   filterMode === 'all' ? 'bg-white text-zinc-900 shadow-xs' : 'text-zinc-600'
                 }`}
               >
-                הכל ({glyphs.length})
+                {tr(`הכל (${glyphs.length})`, `All (${glyphs.length})`)}
               </button>
               <button
                 type="button"
@@ -195,7 +202,7 @@ export const StageGlyphGrid: React.FC<StageGlyphGridProps> = ({
                 }`}
               >
                 <AlertTriangle className="w-3 h-3" />
-                <span>לבדיקה ({diagnostics.selfIntersectionGlyphs})</span>
+                <span>{tr(`לבדיקה (${diagnostics.selfIntersectionGlyphs})`, `Issues (${diagnostics.selfIntersectionGlyphs})`)}</span>
               </button>
             </div>
           )}
@@ -208,14 +215,17 @@ export const StageGlyphGrid: React.FC<StageGlyphGridProps> = ({
               className="px-3 py-1.5 text-xs font-medium border border-zinc-300 bg-white hover:bg-zinc-50 text-zinc-800 rounded-lg transition-colors flex items-center gap-1.5 whitespace-nowrap"
             >
               <ListChecks className="w-3.5 h-3.5 text-zinc-500" />
-              <span>שיוך תווים מהיר</span>
+              <span>{tr('שיוך תווים מהיר', 'Bulk Assign')}</span>
               <ChevronDown className="w-3.5 h-3.5 text-zinc-500" />
             </button>
 
             {showBulkMenu && (
-              <div className="absolute right-0 top-full mt-1.5 w-72 bg-white border border-zinc-200 rounded-xl p-3 shadow-lg z-20 space-y-2">
+              <div className="absolute start-0 top-full mt-1.5 w-72 bg-white border border-zinc-200 rounded-xl p-3 shadow-lg z-20 space-y-2">
                 <p className="text-[11px] text-zinc-500">
-                  שייך תווים אוטומטית לפי סדר האותיות בתמונה:
+                  {tr(
+                    'שייך תווים אוטומטית לפי סדר האותיות בתמונה:',
+                    'Assign characters sequentially in reading order:'
+                  )}
                 </p>
                 <div className="grid grid-cols-1 gap-1.5">
                   <button
@@ -224,9 +234,9 @@ export const StageGlyphGrid: React.FC<StageGlyphGridProps> = ({
                       onBulkAssignSequence('אבגדהוזחטיכךלמםנןסעפףצץקרשת');
                       setShowBulkMenu(false);
                     }}
-                    className="w-full text-right px-3 py-1.5 text-xs font-medium bg-zinc-50 hover:bg-zinc-100 text-zinc-800 rounded-lg transition-colors"
+                    className="w-full text-start px-3 py-1.5 text-xs font-medium bg-zinc-50 hover:bg-zinc-100 text-zinc-800 rounded-lg transition-colors"
                   >
-                    א-ת + אותיות סופיות (27 תווים)
+                    {tr('א-ת + אותיות סופיות (27 תווים)', 'Hebrew + Finals (27 chars)')}
                   </button>
                   <button
                     type="button"
@@ -234,9 +244,9 @@ export const StageGlyphGrid: React.FC<StageGlyphGridProps> = ({
                       onBulkAssignSequence('אבגדהוזחטיכלמנסעפצקרשת');
                       setShowBulkMenu(false);
                     }}
-                    className="w-full text-right px-3 py-1.5 text-xs font-medium bg-zinc-50 hover:bg-zinc-100 text-zinc-800 rounded-lg transition-colors"
+                    className="w-full text-start px-3 py-1.5 text-xs font-medium bg-zinc-50 hover:bg-zinc-100 text-zinc-800 rounded-lg transition-colors"
                   >
-                    א-ת רגילות בלבד (22 תווים)
+                    {tr('א-ת רגילות בלבד (22 תווים)', 'Hebrew Regular Only (22 chars)')}
                   </button>
                   <button
                     type="button"
@@ -244,9 +254,9 @@ export const StageGlyphGrid: React.FC<StageGlyphGridProps> = ({
                       onBulkAssignSequence('ABCDEFGHIJKLMNOPQRSTUVWXYZ');
                       setShowBulkMenu(false);
                     }}
-                    className="w-full text-right px-3 py-1.5 text-xs font-medium bg-zinc-50 hover:bg-zinc-100 text-zinc-800 rounded-lg transition-colors"
+                    className="w-full text-start px-3 py-1.5 text-xs font-medium bg-zinc-50 hover:bg-zinc-100 text-zinc-800 rounded-lg transition-colors"
                   >
-                    אנגלית A-Z
+                    {tr('אנגלית A-Z', 'English A-Z')}
                   </button>
                   <button
                     type="button"
@@ -254,9 +264,9 @@ export const StageGlyphGrid: React.FC<StageGlyphGridProps> = ({
                       onBulkAssignSequence('0123456789');
                       setShowBulkMenu(false);
                     }}
-                    className="w-full text-right px-3 py-1.5 text-xs font-medium bg-zinc-50 hover:bg-zinc-100 text-zinc-800 rounded-lg transition-colors"
+                    className="w-full text-start px-3 py-1.5 text-xs font-medium bg-zinc-50 hover:bg-zinc-100 text-zinc-800 rounded-lg transition-colors"
                   >
-                    ספרות 0-9
+                    {tr('ספרות 0-9', 'Digits 0-9')}
                   </button>
                 </div>
 
@@ -274,14 +284,14 @@ export const StageGlyphGrid: React.FC<StageGlyphGridProps> = ({
                     type="text"
                     value={customSequence}
                     onChange={(e) => setCustomSequence(e.target.value)}
-                    placeholder="רצף תווים משלך..."
+                    placeholder={tr('רצף תווים משלך...', 'Custom sequence...')}
                     className="flex-1 min-w-0 px-2.5 py-1.5 text-xs border border-zinc-200 rounded-lg focus:outline-none focus:border-[#2563EB]"
                   />
                   <button
                     type="submit"
                     className="px-3 py-1.5 text-xs font-medium bg-[#09090B] text-white rounded-lg hover:bg-zinc-800"
                   >
-                    החל
+                    {tr('החל', 'Apply')}
                   </button>
                 </form>
               </div>
@@ -295,7 +305,11 @@ export const StageGlyphGrid: React.FC<StageGlyphGridProps> = ({
             className="px-3 py-1.5 text-xs font-medium border border-zinc-300 bg-white hover:bg-zinc-50 rounded-lg text-zinc-800 flex items-center gap-1.5 disabled:opacity-50 whitespace-nowrap"
           >
             <Sparkles className="w-3.5 h-3.5 text-[#2563EB]" />
-            <span>{isRecognizingAi ? 'מזהה תווים...' : 'זיהוי אוטומטי (אופליין)'}</span>
+            <span>
+              {isRecognizingAi
+                ? tr('מזהה תווים...', 'Recognizing...')
+                : tr('זיהוי אוטומטי (אופליין)', 'Auto-Recognize (Offline)')}
+            </span>
           </button>
 
           {selectedGlyph && (
@@ -303,10 +317,13 @@ export const StageGlyphGrid: React.FC<StageGlyphGridProps> = ({
               type="button"
               onClick={() => setPickerTargetGlyphId(selectedGlyph.id)}
               className="px-3 py-1.5 text-xs font-medium border border-zinc-300 bg-white hover:bg-zinc-50 rounded-lg text-zinc-800 flex items-center gap-1.5 whitespace-nowrap"
-              title="פתח טבלת אותיות, ניקוד, טעמי המקרא ופיסוק לבחירה נוחה בלי לדעת יוניקוד"
+              title={tr(
+                'פתח טבלת אותיות, ניקוד, טעמי המקרא ופיסוק לבחירה נוחה בלי לדעת יוניקוד',
+                'Open character table for letters, Niqqud, Taamim & punctuation'
+              )}
             >
               <Grid className="w-3.5 h-3.5 text-amber-600" />
-              <span>טבלת ניקוד/טעמים</span>
+              <span>{tr('טבלת ניקוד/טעמים', 'Niqqud / Unicode Table')}</span>
             </button>
           )}
 
@@ -315,10 +332,13 @@ export const StageGlyphGrid: React.FC<StageGlyphGridProps> = ({
               type="button"
               onClick={onAppendImage}
               className="px-3 py-1.5 text-xs font-medium border border-blue-200 bg-blue-50 hover:bg-blue-100 rounded-lg text-blue-800 flex items-center gap-1.5 whitespace-nowrap"
-              title="הוסף תמונה נוספת (למשל מספרים, סימנים או ניקוד) בלי למחוק את האותיות הקיימות"
+              title={tr(
+                'הוסף תמונה נוספת (למשל מספרים, סימנים או ניקוד) בלי למחוק את האותיות הקיימות',
+                'Append another image (digits, punctuation, Niqqud) without deleting existing glyphs'
+              )}
             >
               <ImagePlus className="w-3.5 h-3.5 text-[#2563EB]" />
-              <span>הוסף תמונה</span>
+              <span>{tr('הוסף תמונה', 'Add Image')}</span>
             </button>
           )}
 
@@ -327,17 +347,22 @@ export const StageGlyphGrid: React.FC<StageGlyphGridProps> = ({
               type="button"
               onClick={onAutoSpaceAll}
               className="px-3 py-1.5 text-xs font-medium border border-zinc-300 bg-white hover:bg-zinc-50 rounded-lg text-zinc-800 flex items-center gap-1.5 whitespace-nowrap"
-              title="חשב רווחים אוטומטיים אופטיים וקרנינג לכל האותיות — עובד גם בלי אינטרנט"
+              title={tr(
+                'חשב רווחים אוטומטיים אופטיים וקרנינג לכל האותיות — עובד גם בלי אינטרנט',
+                'Compute offline optical spacing and kerning for all glyphs'
+              )}
             >
               <AlignHorizontalSpaceAround className="w-3.5 h-3.5 text-emerald-600" />
-              <span>ריווח אוטומטי (אופליין)</span>
+              <span>{tr('ריווח אוטומטי (אופליין)', 'Auto-Space (Offline)')}</span>
             </button>
           )}
         </div>
 
         <div className="flex items-center gap-2.5 flex-wrap">
           <div className="flex items-center gap-1.5 border border-zinc-200 rounded-lg px-2 py-1 bg-zinc-50">
-            <span className="text-[11px] text-zinc-600 whitespace-nowrap">גודל כללי:</span>
+            <span className="text-[11px] text-zinc-600 whitespace-nowrap">
+              {tr('גודל כללי:', 'Global Size:')}
+            </span>
             <button
               type="button"
               onClick={() =>
@@ -347,7 +372,7 @@ export const StageGlyphGrid: React.FC<StageGlyphGridProps> = ({
                 })
               }
               className="p-1 rounded hover:bg-zinc-200/80 text-zinc-700"
-              title="הקטן את כל האותיות"
+              title={tr('הקטן את כל האותיות', 'Scale down all glyphs')}
             >
               <Minus className="w-3 h-3" />
             </button>
@@ -363,7 +388,7 @@ export const StageGlyphGrid: React.FC<StageGlyphGridProps> = ({
                 })
               }
               className="p-1 rounded hover:bg-zinc-200/80 text-zinc-700"
-              title="הגדל את כל האותיות"
+              title={tr('הגדל את כל האותיות', 'Scale up all glyphs')}
             >
               <Plus className="w-3 h-3" />
             </button>
@@ -371,7 +396,9 @@ export const StageGlyphGrid: React.FC<StageGlyphGridProps> = ({
 
           {glyphs.some((g) => g.glyphMode !== 'raster') && (
             <div className="flex items-center gap-1.5 border border-zinc-200 rounded-lg px-2 py-1 bg-zinc-50">
-              <span className="text-[11px] text-zinc-600 whitespace-nowrap">עובי:</span>
+              <span className="text-[11px] text-zinc-600 whitespace-nowrap">
+                {tr('עובי:', 'Weight:')}
+              </span>
               <button
                 type="button"
                 onClick={() =>
@@ -381,7 +408,7 @@ export const StageGlyphGrid: React.FC<StageGlyphGridProps> = ({
                   })
                 }
                 className="p-1 rounded hover:bg-zinc-200/80 text-zinc-700"
-                title="דקק את כל האותיות"
+                title={tr('דקק את כל האותיות', 'Thin all glyphs')}
               >
                 <Minus className="w-3 h-3" />
               </button>
@@ -399,7 +426,7 @@ export const StageGlyphGrid: React.FC<StageGlyphGridProps> = ({
                   })
                 }
                 className="p-1 rounded hover:bg-zinc-200/80 text-zinc-700"
-                title="עבה את כל האותיות"
+                title={tr('עבה את כל האותיות', 'Thicken all glyphs')}
               >
                 <Plus className="w-3 h-3" />
               </button>
@@ -412,7 +439,7 @@ export const StageGlyphGrid: React.FC<StageGlyphGridProps> = ({
             className="px-3 py-1.5 text-xs font-medium border border-zinc-300 bg-white hover:bg-zinc-50 text-zinc-800 rounded-lg flex items-center gap-1.5 whitespace-nowrap"
           >
             <Eye className="w-3.5 h-3.5 text-zinc-600" />
-            <span>בדיקה חיה</span>
+            <span>{tr('בדיקה חיה', 'Live Test')}</span>
           </button>
 
           <button
@@ -420,7 +447,7 @@ export const StageGlyphGrid: React.FC<StageGlyphGridProps> = ({
             onClick={onGoToKerning}
             className="px-4 py-1.5 text-xs font-semibold bg-[#2563EB] hover:bg-[#1D4ED8] text-white rounded-lg flex items-center gap-1.5 whitespace-nowrap"
           >
-            <span>המשך לריווח וקרנינג</span>
+            <span>{tr('המשך לריווח וקרנינג', 'Continue to Kerning')}</span>
             <ChevronLeft className="w-3.5 h-3.5" />
           </button>
         </div>
@@ -442,7 +469,9 @@ export const StageGlyphGrid: React.FC<StageGlyphGridProps> = ({
               <Check className="w-4 h-4 text-emerald-600 shrink-0" />
             )}
             <span className="font-semibold">
-              {direction === 'rtl' ? 'כיסוי עברית:' : 'כיסוי אנגלית:'}{' '}
+              {direction === 'rtl'
+                ? tr('כיסוי עברית:', 'Hebrew Coverage:')
+                : tr('כיסוי אנגלית:', 'Latin Coverage:')}{' '}
               <span className="tabular-nums">
                 {effectiveCoverage.presentCoreCount}/{effectiveCoverage.expectedCoreCount} (
                 {effectiveCoverage.completionPercent}%)
@@ -450,27 +479,31 @@ export const StageGlyphGrid: React.FC<StageGlyphGridProps> = ({
             </span>
             {direction === 'rtl' && (
               <span className="tabular-nums opacity-80">
-                {diagnostics.basePresent}/22 אותיות · {diagnostics.sofiotPresent}/5 סופיות
+                {tr(
+                  `${diagnostics.basePresent}/22 אותיות · ${diagnostics.sofiotPresent}/5 סופיות`,
+                  `${diagnostics.basePresent}/22 letters · ${diagnostics.sofiotPresent}/5 finals`
+                )}
               </span>
             )}
             {effectiveCoverage.hasNiqqud && (
               <span className="px-2 py-0.5 rounded bg-white/70 border border-current/15 font-medium">
-                כולל ניקוד
+                {tr('כולל ניקוד', 'Includes Niqqud')}
               </span>
             )}
             {effectiveCoverage.hasTaamim && (
               <span className="px-2 py-0.5 rounded bg-white/70 border border-current/15 font-medium">
-                כולל טעמים
+                {tr('כולל טעמים', 'Includes Taamim')}
               </span>
             )}
             {effectiveCoverage.hasDigits && (
               <span className="px-2 py-0.5 rounded bg-white/70 border border-current/15 font-medium">
-                כולל ספרות
+                {tr('כולל ספרות', 'Includes Digits')}
               </span>
             )}
             {diagnostics.medianStroke > 0 && (
               <span className="tabular-nums opacity-75">
-                · עובי קו ממוצע: <span className="font-mono font-medium">{diagnostics.medianStroke.toFixed(1)}px</span>
+                · {tr('עובי קו ממוצע:', 'Median stroke:')}{' '}
+                <span className="font-mono font-medium">{diagnostics.medianStroke.toFixed(1)}px</span>
               </span>
             )}
           </div>
@@ -483,11 +516,11 @@ export const StageGlyphGrid: React.FC<StageGlyphGridProps> = ({
                 className="px-2.5 py-1 rounded-md bg-white border border-amber-300 hover:bg-amber-100 text-amber-950 font-medium flex items-center gap-1 whitespace-nowrap"
               >
                 <ImagePlus className="w-3.5 h-3.5" />
-                <span>הוסף תמונה להשלמה</span>
+                <span>{tr('הוסף תמונה להשלמה', 'Add Image to Fill Gaps')}</span>
               </button>
             )}
             <span className="opacity-70 text-[11px]">
-              לחץ על ציור אות לעריכת קווים או פיצול
+              {tr('לחץ על ציור אות לעריכת קווים או פיצול', 'Click any glyph drawing to edit paths or split')}
             </span>
           </div>
         </div>
@@ -497,7 +530,10 @@ export const StageGlyphGrid: React.FC<StageGlyphGridProps> = ({
             {effectiveCoverage.missingCore.length > 0 && (
               <div className="flex items-center gap-1.5 flex-wrap">
                 <span className="font-semibold">
-                  חסרות {effectiveCoverage.missingCore.length} אותיות:
+                  {tr(
+                    `חסרות ${effectiveCoverage.missingCore.length} אותיות:`,
+                    `Missing ${effectiveCoverage.missingCore.length} letters:`
+                  )}
                 </span>
                 <div className="flex items-center gap-1 flex-wrap" dir={direction}>
                   {effectiveCoverage.missingCore.map((ch) => (
@@ -513,7 +549,12 @@ export const StageGlyphGrid: React.FC<StageGlyphGridProps> = ({
             )}
             {effectiveCoverage.duplicateChars.length > 0 && (
               <div className="flex items-center gap-1.5 flex-wrap text-red-800">
-                <span className="font-semibold">כפילויות ({effectiveCoverage.duplicateChars.length}):</span>
+                <span className="font-semibold">
+                  {tr(
+                    `כפילויות (${effectiveCoverage.duplicateChars.length}):`,
+                    `Duplicates (${effectiveCoverage.duplicateChars.length}):`
+                  )}
+                </span>
                 <span className="font-bold">{effectiveCoverage.duplicateChars.join(' ')}</span>
               </div>
             )}
@@ -527,7 +568,7 @@ export const StageGlyphGrid: React.FC<StageGlyphGridProps> = ({
         <div className="bg-white border border-zinc-200 rounded-xl p-4">
           {filteredGlyphs.length === 0 ? (
             <div className="py-12 text-center space-y-2 text-sm text-zinc-500">
-              <p>לא נמצאו אותיות התואמות לסינון הנוכחי.</p>
+              <p>{tr('לא נמצאו אותיות התואמות לסינון הנוכחי.', 'No glyphs match the current filter.')}</p>
               <button
                 type="button"
                 onClick={() => {
@@ -536,7 +577,7 @@ export const StageGlyphGrid: React.FC<StageGlyphGridProps> = ({
                 }}
                 className="text-xs font-medium text-[#2563EB] hover:underline"
               >
-                הצג את כל האותיות
+                {tr('הצג את כל האותיות', 'Show all glyphs')}
               </button>
             </div>
           ) : (
@@ -589,7 +630,7 @@ export const StageGlyphGrid: React.FC<StageGlyphGridProps> = ({
                           });
                         }}
                         className="w-9 h-8 text-center text-sm font-bold text-zinc-900 bg-zinc-100 border border-zinc-200 rounded focus:outline-none focus:border-[#2563EB]"
-                        aria-label="תו מוקצה לגליף"
+                        aria-label={tr('תו מוקצה לגליף', 'Assigned character')}
                       />
                       <span className="text-[11px] font-mono tabular-nums text-zinc-400">
                         U+{g.unicode.toString(16).toUpperCase().padStart(4, '0')}
@@ -602,7 +643,7 @@ export const StageGlyphGrid: React.FC<StageGlyphGridProps> = ({
                         setSelectedId(g.id);
                         onOpenContourEditor(g.id);
                       }}
-                      title="לחץ לעריכת מיקום ורווחים בשורה"
+                      title={tr('לחץ לעריכת מיקום ורווחים בשורה', 'Click to edit position, contours & spacing')}
                       className="h-24 vector-grid-bg rounded border border-zinc-100 hover:border-[#2563EB] flex items-center justify-center p-1.5 transition-colors"
                     >
                       <svg viewBox={`${vbMinX} -920 ${vbWidth} 1200`} className="w-full h-full">
@@ -665,10 +706,10 @@ export const StageGlyphGrid: React.FC<StageGlyphGridProps> = ({
                         {g.hasSelfIntersection && (
                           <AlertTriangle
                             className="w-3.5 h-3.5 text-amber-600"
-                            aria-label="זוהתה הצטלבות בקו המתאר"
+                            aria-label={tr('זוהתה הצטלבות בקו המתאר', 'Self-intersection detected')}
                           />
                         )}
-                        <span>{g.enabled ? `${Math.round(g.advanceWidth)} UPM` : 'מוחרג'}</span>
+                        <span>{g.enabled ? `${Math.round(g.advanceWidth)} UPM` : tr('מוחרג', 'Excluded')}</span>
                       </span>
                       <div className="flex items-center gap-1">
                         <button
@@ -678,7 +719,7 @@ export const StageGlyphGrid: React.FC<StageGlyphGridProps> = ({
                             onUpdateGlyph(g.id, { enabled: !g.enabled });
                           }}
                           className="p-1 text-zinc-500 hover:text-zinc-900 rounded"
-                          title={g.enabled ? 'הסתר מהפונט' : 'כלול בפונט'}
+                          title={g.enabled ? tr('הסתר מהפונט', 'Exclude from font') : tr('כלול בפונט', 'Include in font')}
                         >
                           {g.enabled ? (
                             <Check className="w-3.5 h-3.5 text-emerald-600" />
@@ -693,8 +734,8 @@ export const StageGlyphGrid: React.FC<StageGlyphGridProps> = ({
                             onDeleteGlyph(g.id);
                           }}
                           className="p-1 text-zinc-400 hover:text-red-600 rounded transition-colors"
-                          title="מחק אות מהפונט"
-                          aria-label="מחק אות מהפונט"
+                          title={tr('מחק אות מהפונט', 'Delete glyph')}
+                          aria-label={tr('מחק אות מהפונט', 'Delete glyph')}
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
@@ -720,12 +761,12 @@ export const StageGlyphGrid: React.FC<StageGlyphGridProps> = ({
             <div className="flex items-center justify-between gap-2">
               <div>
                 <h3 className="text-sm font-semibold text-zinc-900">
-                  עריכת האות &quot;{selectedGlyph.char}&quot;
+                  {tr(`עריכת האות "${selectedGlyph.char}"`, `Edit Glyph "${selectedGlyph.char}"`)}
                 </h3>
                 <p className="text-xs text-zinc-500 font-mono tabular-nums">
                   {selectedIsRaster
-                    ? `${selectedGlyph.name} · ${selectedGlyph.rasterWidthPx ?? Math.round(selectedGlyph.bbox.width)}×${selectedGlyph.rasterHeightPx ?? Math.round(selectedGlyph.bbox.height)}px · תמונה מקורית`
-                    : `${selectedGlyph.name} · ${selectedGlyph.nodeCountSmooth} נקודות`}
+                    ? `${selectedGlyph.name} · ${selectedGlyph.rasterWidthPx ?? Math.round(selectedGlyph.bbox.width)}×${selectedGlyph.rasterHeightPx ?? Math.round(selectedGlyph.bbox.height)}px · ${tr('תמונה מקורית', 'Original Image')}`
+                    : `${selectedGlyph.name} · ${selectedGlyph.nodeCountSmooth} ${tr('נקודות', 'nodes')}`}
                 </p>
               </div>
               <button
@@ -737,14 +778,19 @@ export const StageGlyphGrid: React.FC<StageGlyphGridProps> = ({
                     : 'border-zinc-200 bg-zinc-50 text-zinc-600'
                 }`}
               >
-                {selectedGlyph.enabled ? 'כלול בפונט' : 'מוחרג'}
+                {selectedGlyph.enabled ? tr('כלול בפונט', 'Included') : tr('מוחרג', 'Excluded')}
               </button>
             </div>
 
             {selectedGlyph.hasSelfIntersection && !selectedIsRaster && (
               <div className="px-3 py-2 bg-amber-50 border border-amber-200 rounded-lg text-xs text-amber-900 flex items-center gap-2">
                 <AlertTriangle className="w-4 h-4 shrink-0 text-amber-600" />
-                <span>יש קו חופף באות זו. פתח את העורך הידני ולחץ &quot;החלק ומרק&quot;.</span>
+                <span>
+                  {tr(
+                    'יש קו חופף באות זו. פתח את העורך הידני ולחץ "החלק ומרק".',
+                    'Overlapping path detected. Open the vector editor and click "Smooth & Polish".'
+                  )}
+                </span>
               </div>
             )}
 
@@ -763,7 +809,7 @@ export const StageGlyphGrid: React.FC<StageGlyphGridProps> = ({
                         : 'text-zinc-600'
                     }`}
                   >
-                    השוואת קווים
+                    {tr('השוואת קווים', 'Overlay')}
                   </button>
                 )}
                 <button
@@ -775,7 +821,7 @@ export const StageGlyphGrid: React.FC<StageGlyphGridProps> = ({
                       : 'text-zinc-600'
                   }`}
                 >
-                  מיקום ומרווח
+                  {tr('מיקום ומרווח', 'Metrics')}
                 </button>
                 <button
                   type="button"
@@ -786,13 +832,17 @@ export const StageGlyphGrid: React.FC<StageGlyphGridProps> = ({
                       : 'text-zinc-600'
                   }`}
                 >
-                  תמונת מקור
+                  {tr('תמונת מקור', 'Source')}
                 </button>
               </div>
 
               <div
                 onClick={() => onOpenContourEditor(selectedGlyph.id)}
-                title={selectedIsRaster ? 'לחץ לפתיחת עורך המיקום והמרווחים' : 'לחץ לפתיחת עורך הנקודות המלא'}
+                title={
+                  selectedIsRaster
+                    ? tr('לחץ לפתיחת עורך המיקום והמרווחים', 'Click to open position & spacing editor')
+                    : tr('לחץ לפתיחת עורך הנקודות המלא', 'Click to open full anchor & contour editor')
+                }
                 className={`h-48 rounded-lg border border-zinc-200 flex items-center justify-center p-4 cursor-pointer hover:border-[#2563EB] transition-colors ${
                   effectiveInspectorView === 'source' ? 'raster-checker-bg' : 'vector-grid-bg'
                 }`}
@@ -925,7 +975,9 @@ export const StageGlyphGrid: React.FC<StageGlyphGridProps> = ({
             >
               <PenTool className="w-3.5 h-3.5" />
               <span>
-                {selectedIsRaster ? 'ערוך מיקום, גובה ומרווחים' : 'ערוך נקודות, קווים ומיקום בשורה'}
+                {selectedIsRaster
+                  ? tr('ערוך מיקום, גובה ומרווחים', 'Edit Position, Baseline & Spacing')
+                  : tr('ערוך נקודות, קווים ומיקום בשורה', 'Edit Contours, Anchors & Spacing')}
               </span>
             </button>
 
@@ -939,42 +991,45 @@ export const StageGlyphGrid: React.FC<StageGlyphGridProps> = ({
                     ? 'border-amber-500 bg-amber-500 text-white'
                     : 'border-zinc-300 bg-white hover:bg-zinc-50 text-zinc-800'
                 }`}
-                title="פצל אותיות מחוברות לכל כיוון (למעלה, למטה, ימין, שמאל)"
+                title={tr(
+                  'פצל אותיות מחוברות לכל כיוון (למעלה, למטה, ימין, שמאל)',
+                  'Split connected glyphs in any direction'
+                )}
               >
                 <Scissors className={`w-3.5 h-3.5 ${showSplitPad ? 'text-white' : 'text-amber-600'}`} />
-                <span>פצל אות</span>
+                <span>{tr('פצל אות', 'Split')}</span>
               </button>
               <button
                 type="button"
                 disabled={glyphs.findIndex((x) => x.id === selectedGlyph.id) >= glyphs.length - 1}
                 onClick={() => onMergeWithNext(selectedGlyph.id)}
                 className="py-1.5 px-2 text-xs font-medium border border-zinc-300 bg-white hover:bg-zinc-50 text-zinc-800 rounded-lg transition-colors flex items-center justify-center gap-1 disabled:opacity-40 whitespace-nowrap"
-                title="אחד עם האות הבאה אם אות התפצלה לשני חלקים"
+                title={tr('אחד עם האות הבאה אם אות התפצלה לשני חלקים', 'Merge with the next glyph')}
               >
                 <Merge className="w-3.5 h-3.5 text-zinc-500" />
-                <span>אחד עם הבא</span>
+                <span>{tr('אחד עם הבא', 'Merge Next')}</span>
               </button>
               <button
                 type="button"
                 onClick={() => onDeleteGlyph(selectedGlyph.id)}
                 className="py-1.5 px-2 text-xs font-medium border border-red-200 bg-red-50/60 hover:bg-red-100/70 text-red-700 rounded-lg transition-colors flex items-center justify-center gap-1 whitespace-nowrap"
-                title="מחק אות זו מהפונט"
+                title={tr('מחק אות זו מהפונט', 'Delete this glyph from font')}
               >
                 <Trash2 className="w-3.5 h-3.5" />
-                <span>מחק</span>
+                <span>{tr('מחק', 'Delete')}</span>
               </button>
             </div>
 
             {showSplitPad && (
               <div className="bg-amber-50/90 border border-amber-200 rounded-lg p-2.5 space-y-2">
                 <div className="flex items-center justify-between text-[11px] font-semibold text-amber-950">
-                  <span>פיצול מהיר לפי צד:</span>
+                  <span>{tr('פיצול מהיר לפי צד:', 'Quick split by side:')}</span>
                   <button
                     type="button"
                     onClick={() => onSplitGlyph(selectedGlyph.id, undefined, 'vertical')}
                     className="text-[#1D4ED8] hover:underline font-medium"
                   >
-                    אוטומטי (אמצע)
+                    {tr('אוטומטי (אמצע)', 'Auto (Center)')}
                   </button>
                 </div>
                 <div className="grid grid-cols-4 gap-1.5">
@@ -986,10 +1041,10 @@ export const StageGlyphGrid: React.FC<StageGlyphGridProps> = ({
                       setShowSplitPad(false);
                     }}
                     className="py-1.5 px-1 text-[11px] font-medium bg-white hover:bg-amber-100 border border-amber-200 text-amber-950 rounded-md flex flex-col items-center gap-0.5 disabled:opacity-40"
-                    title="פצל חלק עליון מהאות"
+                    title={tr('פצל חלק עליון מהאות', 'Split top part')}
                   >
                     <ArrowUp className="w-3.5 h-3.5 text-amber-700" />
-                    <span>למעלה</span>
+                    <span>{tr('למעלה', 'Top')}</span>
                   </button>
                   <button
                     type="button"
@@ -999,10 +1054,10 @@ export const StageGlyphGrid: React.FC<StageGlyphGridProps> = ({
                       setShowSplitPad(false);
                     }}
                     className="py-1.5 px-1 text-[11px] font-medium bg-white hover:bg-amber-100 border border-amber-200 text-amber-950 rounded-md flex flex-col items-center gap-0.5 disabled:opacity-40"
-                    title="פצל חלק תחתון מהאות"
+                    title={tr('פצל חלק תחתון מהאות', 'Split bottom part')}
                   >
                     <ArrowDown className="w-3.5 h-3.5 text-amber-700" />
-                    <span>למטה</span>
+                    <span>{tr('למטה', 'Bottom')}</span>
                   </button>
                   <button
                     type="button"
@@ -1012,10 +1067,10 @@ export const StageGlyphGrid: React.FC<StageGlyphGridProps> = ({
                       setShowSplitPad(false);
                     }}
                     className="py-1.5 px-1 text-[11px] font-medium bg-white hover:bg-amber-100 border border-amber-200 text-amber-950 rounded-md flex flex-col items-center gap-0.5 disabled:opacity-40"
-                    title="פצל צד ימין מהאות"
+                    title={tr('פצל צד ימין מהאות', 'Split right side')}
                   >
                     <ArrowRight className="w-3.5 h-3.5 text-amber-700" />
-                    <span>ימין</span>
+                    <span>{tr('ימין', 'Right')}</span>
                   </button>
                   <button
                     type="button"
@@ -1025,10 +1080,10 @@ export const StageGlyphGrid: React.FC<StageGlyphGridProps> = ({
                       setShowSplitPad(false);
                     }}
                     className="py-1.5 px-1 text-[11px] font-medium bg-white hover:bg-amber-100 border border-amber-200 text-amber-950 rounded-md flex flex-col items-center gap-0.5 disabled:opacity-40"
-                    title="פצל צד שמאל מהאות"
+                    title={tr('פצל צד שמאל מהאות', 'Split left side')}
                   >
                     <ArrowLeft className="w-3.5 h-3.5 text-amber-700" />
-                    <span>שמאל</span>
+                    <span>{tr('שמאל', 'Left')}</span>
                   </button>
                 </div>
               </div>
@@ -1039,7 +1094,7 @@ export const StageGlyphGrid: React.FC<StageGlyphGridProps> = ({
             {/* Everyday Glyph Sizing & Position */}
             <div className="space-y-3">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs text-zinc-700">האות / סימן במקלדת</span>
+                <span className="text-xs text-zinc-700">{tr('האות / סימן במקלדת', 'Character / Symbol')}</span>
                 <div className="flex items-center gap-1.5">
                   <input
                     type="text"
@@ -1060,17 +1115,17 @@ export const StageGlyphGrid: React.FC<StageGlyphGridProps> = ({
                     type="button"
                     onClick={() => setPickerTargetGlyphId(selectedGlyph.id)}
                     className="px-2 py-1 text-xs font-medium border border-zinc-200 bg-zinc-50 hover:bg-zinc-100 rounded-lg text-zinc-800 flex items-center gap-1 whitespace-nowrap"
-                    title="בחר מתוך טבלת אותיות, ניקוד וטעמי המקרא"
+                    title={tr('בחר מתוך טבלת אותיות, ניקוד וטעמי המקרא', 'Pick from Unicode table')}
                   >
                     <Grid className="w-3.5 h-3.5 text-amber-600" />
-                    <span>טבלה</span>
+                    <span>{tr('טבלה', 'Table')}</span>
                   </button>
                 </div>
               </div>
 
               <div className="space-y-1">
                 <div className="flex items-center justify-between text-xs">
-                  <span className="text-zinc-700">גודל אות זו</span>
+                  <span className="text-zinc-700">{tr('גודל אות זו', 'Glyph Scale')}</span>
                   <div className="flex items-center gap-1.5">
                     <button
                       type="button"
@@ -1101,9 +1156,9 @@ export const StageGlyphGrid: React.FC<StageGlyphGridProps> = ({
                       <button
                         type="button"
                         onClick={() => onUpdateGlyph(selectedGlyph.id, { scalePercent: 100 })}
-                        className="text-[11px] text-[#2563EB] hover:underline mr-1"
+                        className="text-[11px] text-[#2563EB] hover:underline ms-1"
                       >
-                        אפס
+                        {tr('אפס', 'Reset')}
                       </button>
                     )}
                   </div>
@@ -1162,7 +1217,7 @@ export const StageGlyphGrid: React.FC<StageGlyphGridProps> = ({
                     <div className="border border-zinc-200 rounded-lg p-2.5 bg-zinc-50/70 space-y-2">
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-xs font-medium text-zinc-800">
-                          הזזה חופשית של האות
+                          {tr('הזזה חופשית של האות', 'Free Position Nudge')}
                         </span>
                         <div className="flex items-center gap-0.5 bg-zinc-200/70 p-0.5 rounded-md">
                           {[5, 15, 40].map((s) => (
@@ -1187,7 +1242,7 @@ export const StageGlyphGrid: React.FC<StageGlyphGridProps> = ({
                         <button
                           type="button"
                           onClick={() => moveGlyph(0, nudgeStep)}
-                          title="הזז למעלה"
+                          title={tr('הזז למעלה', 'Move up')}
                           className="py-1.5 rounded border border-zinc-300 bg-white hover:bg-blue-50 hover:border-[#2563EB] text-zinc-800 flex items-center justify-center transition-colors"
                         >
                           <ArrowUp className="w-3.5 h-3.5" />
@@ -1197,7 +1252,7 @@ export const StageGlyphGrid: React.FC<StageGlyphGridProps> = ({
                         <button
                           type="button"
                           onClick={() => moveGlyph(-nudgeStep, 0)}
-                          title="הזז שמאלה"
+                          title={tr('הזז שמאלה', 'Move left')}
                           className="py-1.5 rounded border border-zinc-300 bg-white hover:bg-blue-50 hover:border-[#2563EB] text-zinc-800 flex items-center justify-center transition-colors"
                         >
                           <ArrowLeft className="w-3.5 h-3.5" />
@@ -1208,7 +1263,7 @@ export const StageGlyphGrid: React.FC<StageGlyphGridProps> = ({
                             onUpdateGlyph(selectedGlyph.id, { verticalOffset: 0 });
                             setInspectorView('vector');
                           }}
-                          title="אפס גובה בשורה"
+                          title={tr('אפס גובה בשורה', 'Reset baseline offset')}
                           className="py-1.5 rounded border border-zinc-200 bg-zinc-100 hover:bg-zinc-200 text-zinc-700 flex items-center justify-center transition-colors"
                         >
                           <RotateCcw className="w-3 h-3" />
@@ -1216,7 +1271,7 @@ export const StageGlyphGrid: React.FC<StageGlyphGridProps> = ({
                         <button
                           type="button"
                           onClick={() => moveGlyph(nudgeStep, 0)}
-                          title="הזז ימינה"
+                          title={tr('הזז ימינה', 'Move right')}
                           className="py-1.5 rounded border border-zinc-300 bg-white hover:bg-blue-50 hover:border-[#2563EB] text-zinc-800 flex items-center justify-center transition-colors"
                         >
                           <ArrowRight className="w-3.5 h-3.5" />
@@ -1226,7 +1281,7 @@ export const StageGlyphGrid: React.FC<StageGlyphGridProps> = ({
                         <button
                           type="button"
                           onClick={() => moveGlyph(0, -nudgeStep)}
-                          title="הזז למטה"
+                          title={tr('הזז למטה', 'Move down')}
                           className="py-1.5 rounded border border-zinc-300 bg-white hover:bg-blue-50 hover:border-[#2563EB] text-zinc-800 flex items-center justify-center transition-colors"
                         >
                           <ArrowDown className="w-3.5 h-3.5" />
@@ -1237,7 +1292,7 @@ export const StageGlyphGrid: React.FC<StageGlyphGridProps> = ({
 
                     <div className="space-y-1">
                       <div className="flex items-center justify-between text-xs gap-1">
-                        <span className="text-zinc-700">גובה בשורה (למעלה / למטה)</span>
+                        <span className="text-zinc-700">{tr('גובה בשורה (למעלה / למטה)', 'Baseline Offset (Up / Down)')}</span>
                         <input
                           type="number"
                           min={-600}
@@ -1254,7 +1309,7 @@ export const StageGlyphGrid: React.FC<StageGlyphGridProps> = ({
                           }}
                           dir="ltr"
                           className="w-16 px-1 py-0.5 text-center font-mono tabular-nums text-xs border border-zinc-200 rounded focus:outline-none focus:border-[#2563EB]"
-                          aria-label="גובה בשורה"
+                          aria-label={tr('גובה בשורה', 'Baseline offset')}
                         />
                       </div>
                       <input
@@ -1274,7 +1329,7 @@ export const StageGlyphGrid: React.FC<StageGlyphGridProps> = ({
                     <div className="grid grid-cols-2 gap-3">
                       <div className="space-y-1.5">
                         <div className="flex items-center justify-between text-xs gap-1">
-                          <span className="text-zinc-700">רווח מימין</span>
+                          <span className="text-zinc-700">{tr('רווח מימין', 'Right Bearing')}</span>
                           <input
                             type="number"
                             min={-500}
@@ -1291,7 +1346,7 @@ export const StageGlyphGrid: React.FC<StageGlyphGridProps> = ({
                             }}
                             dir="ltr"
                             className="w-14 px-1 py-0.5 text-center font-mono tabular-nums text-xs border border-zinc-200 rounded focus:outline-none focus:border-[#2563EB]"
-                            aria-label="רווח מימין"
+                            aria-label={tr('רווח מימין', 'Right sidebearing')}
                           />
                         </div>
                         <input
@@ -1312,7 +1367,7 @@ export const StageGlyphGrid: React.FC<StageGlyphGridProps> = ({
 
                       <div className="space-y-1.5">
                         <div className="flex items-center justify-between text-xs gap-1">
-                          <span className="text-zinc-700">רווח משמאל</span>
+                          <span className="text-zinc-700">{tr('רווח משמאל', 'Left Bearing')}</span>
                           <input
                             type="number"
                             min={-500}
@@ -1329,7 +1384,7 @@ export const StageGlyphGrid: React.FC<StageGlyphGridProps> = ({
                             }}
                             dir="ltr"
                             className="w-14 px-1 py-0.5 text-center font-mono tabular-nums text-xs border border-zinc-200 rounded focus:outline-none focus:border-[#2563EB]"
-                            aria-label="רווח משמאל"
+                            aria-label={tr('רווח משמאל', 'Left sidebearing')}
                           />
                         </div>
                         <input
@@ -1354,7 +1409,7 @@ export const StageGlyphGrid: React.FC<StageGlyphGridProps> = ({
                       onClick={() => setShowAdvancedMetrics((v) => !v)}
                       className="w-full flex items-center justify-between text-xs text-zinc-500 hover:text-zinc-900 pt-1"
                     >
-                      <span>מידות רוחב מתקדמות</span>
+                      <span>{tr('מידות רוחב מתקדמות', 'Advanced Width Metrics')}</span>
                       <ChevronDown
                         className={`w-3.5 h-3.5 transition-transform ${
                           showAdvancedMetrics ? 'rotate-180' : ''
@@ -1365,7 +1420,7 @@ export const StageGlyphGrid: React.FC<StageGlyphGridProps> = ({
                     {showAdvancedMetrics && (
                       <label className="block space-y-1 pt-1">
                         <div className="flex justify-between text-xs">
-                          <span className="text-zinc-600">רוחב תיבה כולל (Advance)</span>
+                          <span className="text-zinc-600">{tr('רוחב תיבה כולל (Advance)', 'Advance Width')}</span>
                           <span className="font-mono tabular-nums text-zinc-500">
                             {selectedGlyph.advanceWidth} UPM
                           </span>

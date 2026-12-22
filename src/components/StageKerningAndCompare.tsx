@@ -7,6 +7,7 @@ import {
   SlidersHorizontal,
   ChevronLeft,
 } from 'lucide-react';
+import { useI18n } from '../lib/i18n';
 import type { CompileFontResponse, ExtractedGlyph, KerningPair } from '../types/font';
 
 interface StageKerningAndCompareProps {
@@ -48,6 +49,7 @@ export const StageKerningAndCompare: React.FC<StageKerningAndCompareProps> = ({
   onGoToUpload,
   onGoToPreview,
 }) => {
+  const { tr } = useI18n();
   const activeGlyphs = useMemo(() => glyphs.filter((g) => g.enabled), [glyphs]);
   const defaultSample = useMemo(() => {
     const chars = activeGlyphs.map((g) => g.char).slice(0, 14).join('');
@@ -94,9 +96,14 @@ export const StageKerningAndCompare: React.FC<StageKerningAndCompareProps> = ({
     return (
       <div className="bg-white border border-zinc-200 rounded-xl p-12 text-center space-y-4">
         <div className="space-y-1.5">
-          <p className="text-base font-semibold text-zinc-900">אין אותיות לחישוב ריווח וקרנינג</p>
+          <p className="text-base font-semibold text-zinc-900">
+            {tr('אין אותיות לחישוב ריווח וקרנינג', 'No glyphs available for spacing & kerning')}
+          </p>
           <p className="text-sm text-zinc-500">
-            העלה תמונה או טען דוגמה בשלב הראשון כדי להתאים מרווחים בין אותיות.
+            {tr(
+              'העלה תמונה או טען דוגמה בשלב הראשון כדי להתאים מרווחים בין אותיות.',
+              'Upload an image or load a sample in Step 1 to adjust spacing between glyphs.'
+            )}
           </p>
         </div>
         <button
@@ -104,7 +111,7 @@ export const StageKerningAndCompare: React.FC<StageKerningAndCompareProps> = ({
           onClick={onGoToUpload}
           className="px-4 py-2 text-sm font-medium bg-[#09090B] hover:bg-zinc-800 text-white rounded-lg transition-colors"
         >
-          חזור לשלב 1: תמונה וניקוי
+          {tr('חזור לשלב 1: תמונה וניקוי', 'Back to Step 1: Image & Clean')}
         </button>
       </div>
     );
@@ -121,7 +128,7 @@ export const StageKerningAndCompare: React.FC<StageKerningAndCompareProps> = ({
             className="px-4 py-2 text-xs font-semibold bg-[#09090B] hover:bg-zinc-800 text-white rounded-lg transition-colors flex items-center gap-1.5 whitespace-nowrap"
           >
             <Sparkles className="w-3.5 h-3.5" />
-            <span>אזן ריווח אוטומטית</span>
+            <span>{tr('אזן ריווח אוטומטית', 'Auto optical spacing')}</span>
           </button>
 
           <button
@@ -130,11 +137,11 @@ export const StageKerningAndCompare: React.FC<StageKerningAndCompareProps> = ({
             className="px-3.5 py-2 text-xs font-medium border border-zinc-300 bg-white hover:bg-zinc-50 text-zinc-800 rounded-lg transition-colors flex items-center gap-1.5 whitespace-nowrap"
           >
             <SlidersHorizontal className="w-3.5 h-3.5 text-zinc-500" />
-            <span>יישר שולי צד לאותיות</span>
+            <span>{tr('יישר שולי צד לאותיות', 'Normalize side bearings')}</span>
           </button>
 
-          <label className="flex items-center gap-2.5 text-xs text-zinc-700 pr-1">
-            <span>מרווח בין אותיות:</span>
+          <label className="flex items-center gap-2.5 text-xs text-zinc-700 ps-1">
+            <span>{tr('מרווח בין אותיות:', 'Letter gap:')}</span>
             <input
               type="range"
               min={60}
@@ -152,7 +159,7 @@ export const StageKerningAndCompare: React.FC<StageKerningAndCompareProps> = ({
 
         <div className="flex items-center gap-2.5 flex-wrap">
           <span className="text-xs font-mono tabular-nums text-zinc-500">
-            {kerningPairs.length} זוגות
+            {kerningPairs.length} {tr('זוגות', 'pairs')}
           </span>
           <button
             type="button"
@@ -161,14 +168,14 @@ export const StageKerningAndCompare: React.FC<StageKerningAndCompareProps> = ({
             className="px-3.5 py-2 text-xs font-medium border border-zinc-300 bg-white hover:bg-zinc-50 text-zinc-800 rounded-lg transition-colors flex items-center gap-1.5 disabled:opacity-50 whitespace-nowrap"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${isCompiling ? 'animate-spin' : ''}`} />
-            <span>{isCompiling ? 'מעדכן...' : 'עדכן בתצוגה'}</span>
+            <span>{isCompiling ? tr('מעדכן...', 'Updating...') : tr('עדכן בתצוגה', 'Refresh Preview')}</span>
           </button>
           <button
             type="button"
             onClick={onGoToPreview}
             className="px-4 py-2 text-xs font-semibold bg-[#2563EB] hover:bg-[#1D4ED8] text-white rounded-lg transition-colors flex items-center gap-1.5 whitespace-nowrap"
           >
-            <span>המשך לבדיקה חיה</span>
+            <span>{tr('המשך לבדיקה חיה', 'Continue to Live Test')}</span>
             <ChevronLeft className="w-3.5 h-3.5" />
           </button>
         </div>
@@ -180,10 +187,10 @@ export const StageKerningAndCompare: React.FC<StageKerningAndCompareProps> = ({
           <div>
             <h2 className="text-sm font-semibold text-zinc-900 flex items-center gap-1.5">
               <ArrowLeftRight className="w-4 h-4 text-[#2563EB]" />
-              <span>השוואה חיה: לפני ואחרי איזון מרווחים</span>
+              <span>{tr('השוואה חיה: לפני ואחרי איזון מרווחים', 'Live comparison: before & after kerning')}</span>
             </h2>
             <p className="text-xs text-zinc-500 mt-0.5">
-              הקלד טקסט קצר כדי לראות את ההבדל בריווח האותיות בפונט האמיתי.
+              {tr('הקלד טקסט קצר כדי לראות את ההבדל בריווח האותיות בפונט האמיתי.', 'Type a short phrase to preview the real font spacing difference.')}
             </p>
           </div>
 
@@ -196,11 +203,11 @@ export const StageKerningAndCompare: React.FC<StageKerningAndCompareProps> = ({
                 userEditedCompareRef.current = true;
                 setCompareText(e.target.value);
               }}
-              placeholder="טקסט להשוואה..."
+              placeholder={tr('טקסט להשוואה...', 'Comparison text...')}
               className="px-3 py-1.5 text-xs border border-zinc-200 rounded-lg focus:outline-none focus:border-[#2563EB] w-56"
             />
             <label className="flex items-center gap-2 text-xs text-zinc-600">
-              <span>גודל</span>
+              <span>{tr('גודל', 'Size')}</span>
               <input
                 type="range"
                 min={28}
@@ -217,7 +224,7 @@ export const StageKerningAndCompare: React.FC<StageKerningAndCompareProps> = ({
         <div className="grid grid-cols-1 lg:grid-cols-2 divide-y lg:divide-y-0 lg:divide-x lg:divide-x-reverse divide-zinc-200 border border-zinc-200 rounded-lg overflow-hidden">
           <div className="p-5 bg-zinc-50/60 space-y-2">
             <div className="flex items-center justify-between text-xs text-zinc-500">
-              <span className="font-medium text-zinc-700">ללא איזון מרווחים</span>
+              <span className="font-medium text-zinc-700">{tr('ללא איזון מרווחים', 'Without kerning')}</span>
             </div>
             <div
               dir={direction}
@@ -236,9 +243,9 @@ export const StageKerningAndCompare: React.FC<StageKerningAndCompareProps> = ({
 
           <div className="p-5 bg-blue-50/20 space-y-2">
             <div className="flex items-center justify-between text-xs text-zinc-500">
-              <span className="font-medium text-[#1D4ED8]">עם ריווח אוטומטי מאוזן</span>
+              <span className="font-medium text-[#1D4ED8]">{tr('עם ריווח אוטומטי מאוזן', 'With balanced auto-kerning')}</span>
               <span className="font-mono tabular-nums text-[#2563EB]">
-                {compiled?.kernPairCount ?? kerningPairs.length} זוגות פעילים
+                {compiled?.kernPairCount ?? kerningPairs.length} {tr('זוגות פעילים', 'active pairs')}
               </span>
             </div>
             <div
@@ -259,7 +266,7 @@ export const StageKerningAndCompare: React.FC<StageKerningAndCompareProps> = ({
 
         {activeTextPairs.length > 0 && (
           <div className="pt-1 flex flex-wrap items-center gap-3 text-xs text-zinc-600">
-            <span className="font-medium text-zinc-800">התאמות בטקסט זה:</span>
+            <span className="font-medium text-zinc-800">{tr('התאמות בטקסט זה:', 'Adjustments in this text:')}</span>
             {activeTextPairs.map((p) => (
               <span key={p.id} className="font-mono tabular-nums text-zinc-700">
                 {p.leftChar}
@@ -275,17 +282,17 @@ export const StageKerningAndCompare: React.FC<StageKerningAndCompareProps> = ({
         <section className="bg-white border border-zinc-200 rounded-xl p-5 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-100 pb-3">
             <h2 className="text-sm font-semibold text-zinc-900">
-              השוואה לתמונת המקור
+              {tr('השוואה לתמונת המקור', 'Comparison to source image')}
             </h2>
-            <span className="text-xs text-zinc-500">לחץ על אות לתיקון נקודות או צורה</span>
+            <span className="text-xs text-zinc-500">{tr('לחץ על אות לתיקון נקודות או צורה', 'Click a glyph to refine nodes or shape')}</span>
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-2 divide-y lg:divide-y-0 lg:divide-x lg:divide-x-reverse divide-zinc-200 border border-zinc-200 rounded-lg overflow-hidden items-stretch">
             <div className="p-4 raster-checker-bg flex flex-col justify-between space-y-2">
-              <span className="text-xs font-medium text-zinc-600">תמונת מקור</span>
+              <span className="text-xs font-medium text-zinc-600">{tr('תמונת מקור', 'Source image')}</span>
               <img
                 src={sourceDataUrl}
-                alt="תמונת מקור"
+                alt={tr('תמונת מקור', 'Source image')}
                 className="max-h-52 mx-auto object-contain rounded"
               />
             </div>
@@ -293,8 +300,8 @@ export const StageKerningAndCompare: React.FC<StageKerningAndCompareProps> = ({
             <div className="p-4 vector-grid-bg flex flex-col justify-between space-y-2">
               <span className="text-xs font-medium text-[#1D4ED8]">
                 {activeGlyphs.some((g) => g.glyphMode === 'raster' && Boolean(g.rasterDataUrl))
-                  ? 'תמונות אותיות חתוכות (ללא וקטור)'
-                  : 'תוצר וקטורי נקי'}
+                  ? tr('תמונות אותיות חתוכות (ללא וקטור)', 'Cropped glyph images (non-vector)')
+                  : tr('תוצר וקטורי נקי', 'Clean vector output')}
               </span>
               <div className="flex flex-wrap gap-2 justify-center items-center py-2">
                 {activeGlyphs.map((g) => (
@@ -303,7 +310,7 @@ export const StageKerningAndCompare: React.FC<StageKerningAndCompareProps> = ({
                     type="button"
                     onClick={() => onSelectGlyph(g.id)}
                     className="w-11 h-11 rounded border border-zinc-200 bg-white hover:border-[#2563EB] p-1.5 transition-colors flex items-center justify-center"
-                    title={`ערוך את "${g.char}"`}
+                    title={tr(`ערוך את "${g.char}"`, `Edit "${g.char}"`)}
                   >
                     {g.glyphMode === 'raster' && g.rasterDataUrl ? (
                       <img
@@ -332,13 +339,13 @@ export const StageKerningAndCompare: React.FC<StageKerningAndCompareProps> = ({
         <div className="px-5 py-3.5 border-b border-zinc-200 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <h2 className="text-sm font-semibold text-zinc-900 tabular-nums">
-              התאמה ידנית לזוגות אותיות ({filteredPairs.length})
+              {tr(`התאמה ידנית לזוגות אותיות (${filteredPairs.length})`, `Manual kerning pairs (${filteredPairs.length})`)}
             </h2>
             <input
               type="text"
               value={pairSearch}
               onChange={(e) => setPairSearch(e.target.value)}
-              placeholder="סנן לפי אות..."
+              placeholder={tr('סנן לפי אות...', 'Filter by glyph...')}
               className="px-2.5 py-1 text-xs border border-zinc-200 rounded-lg focus:outline-none focus:border-[#2563EB] w-32"
             />
           </div>
@@ -349,13 +356,13 @@ export const StageKerningAndCompare: React.FC<StageKerningAndCompareProps> = ({
             className="text-xs text-zinc-600 hover:text-zinc-900 flex items-center gap-1"
           >
             <RotateCcw className="w-3.5 h-3.5" />
-            <span>אפס לברירת מחדל</span>
+            <span>{tr('אפס לברירת מחדל', 'Reset to defaults')}</span>
           </button>
         </div>
 
         {filteredPairs.length === 0 ? (
           <div className="p-8 text-center text-sm text-zinc-500">
-            לא נמצאו זוגות תואמים לסינון.
+            {tr('לא נמצאו זוגות תואמים לסינון.', 'No matching pairs found.')}
           </div>
         ) : (
           <div className="divide-y divide-zinc-100 max-h-[360px] overflow-y-auto">
@@ -380,7 +387,7 @@ export const StageKerningAndCompare: React.FC<StageKerningAndCompareProps> = ({
                       {pair.leftChar} + {pair.rightChar}
                     </span>
                     <span className="mx-2 text-zinc-300">·</span>
-                    <span>רווח: {pair.rawGap}</span>
+                    <span>{tr('רווח:', 'Gap:')} {pair.rawGap}</span>
                   </div>
                 </div>
 
@@ -394,7 +401,7 @@ export const StageKerningAndCompare: React.FC<StageKerningAndCompareProps> = ({
                     onChange={(e) => onUpdateKernPair(pair.id, Number(e.target.value))}
                     className="w-full accent-[#2563EB]"
                   />
-                  <span className="font-mono tabular-nums font-semibold w-14 text-left text-zinc-900">
+                  <span className="font-mono tabular-nums font-semibold w-14 text-end text-zinc-900">
                     {pair.value > 0 ? `+${pair.value}` : pair.value}
                   </span>
                 </div>

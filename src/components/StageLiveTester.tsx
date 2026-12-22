@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { RefreshCw, ChevronLeft } from 'lucide-react';
+import { useI18n } from '../lib/i18n';
 import type { CompileFontResponse, ExtractedGlyph } from '../types/font';
 
 interface StageLiveTesterProps {
@@ -25,6 +26,7 @@ export const StageLiveTester: React.FC<StageLiveTesterProps> = ({
   onGoToUpload,
   onGoToExport,
 }) => {
+  const { tr } = useI18n();
   const activeChars = useMemo(
     () =>
       glyphs
@@ -67,9 +69,12 @@ export const StageLiveTester: React.FC<StageLiveTesterProps> = ({
     return (
       <div className="bg-white border border-zinc-200 rounded-xl p-12 text-center space-y-4">
         <div className="space-y-1.5">
-          <p className="text-base font-semibold text-zinc-900">אין פונט לבדיקה עדיין</p>
+          <p className="text-base font-semibold text-zinc-900">{tr('אין פונט לבדיקה עדיין', 'No font to test yet')}</p>
           <p className="text-sm text-zinc-500">
-            העלה תמונה או טען דוגמה בשלב הראשון כדי לכתוב ולבדוק את הפונט החדש שלך.
+            {tr(
+              'העלה תמונה או טען דוגמה בשלב הראשון כדי לכתוב ולבדוק את הפונט החדש שלך.',
+              'Upload an image or load a sample in Step 1 to type and test your new font.'
+            )}
           </p>
         </div>
         <button
@@ -77,7 +82,7 @@ export const StageLiveTester: React.FC<StageLiveTesterProps> = ({
           onClick={onGoToUpload}
           className="px-4 py-2 text-sm font-medium bg-[#09090B] hover:bg-zinc-800 text-white rounded-lg transition-colors"
         >
-          חזור לשלב 1: תמונה וניקוי
+          {tr('חזור לשלב 1: תמונה וניקוי', 'Back to Step 1: Image & Clean')}
         </button>
       </div>
     );
@@ -95,7 +100,7 @@ export const StageLiveTester: React.FC<StageLiveTesterProps> = ({
       <div className="bg-white border border-zinc-200 rounded-xl px-5 py-3.5 flex flex-wrap items-center justify-between gap-4">
         <div className="flex flex-wrap items-center gap-5">
           <label className="flex items-center gap-2.5 text-xs text-zinc-700">
-            <span>גודל:</span>
+            <span>{tr('גודל:', 'Size:')}</span>
             <input
               type="range"
               min={24}
@@ -108,7 +113,7 @@ export const StageLiveTester: React.FC<StageLiveTesterProps> = ({
           </label>
 
           <label className="flex items-center gap-2.5 text-xs text-zinc-700">
-            <span>ריווח:</span>
+            <span>{tr('ריווח:', 'Tracking:')}</span>
             <input
               type="range"
               min={-10}
@@ -121,7 +126,7 @@ export const StageLiveTester: React.FC<StageLiveTesterProps> = ({
           </label>
 
           <label className="flex items-center gap-2.5 text-xs text-zinc-700">
-            <span>גובה שורה:</span>
+            <span>{tr('גובה שורה:', 'Line height:')}</span>
             <input
               type="range"
               min={0.9}
@@ -164,14 +169,14 @@ export const StageLiveTester: React.FC<StageLiveTesterProps> = ({
             className="px-3.5 py-2 text-xs font-medium border border-zinc-300 bg-white hover:bg-zinc-50 rounded-lg text-zinc-800 flex items-center gap-1.5 disabled:opacity-50 whitespace-nowrap"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${isCompiling ? 'animate-spin' : ''}`} />
-            <span>{isCompiling ? 'מעדכן...' : 'רענן פונט'}</span>
+            <span>{isCompiling ? tr('מעדכן...', 'Updating...') : tr('רענן פונט', 'Refresh Font')}</span>
           </button>
           <button
             type="button"
             onClick={onGoToExport}
             className="px-4 py-2 text-xs font-semibold bg-[#2563EB] hover:bg-[#1D4ED8] text-white rounded-lg flex items-center gap-1.5 whitespace-nowrap"
           >
-            <span>המשך להורדה וייצוא</span>
+            <span>{tr('המשך להורדה וייצוא', 'Continue to Export')}</span>
             <ChevronLeft className="w-3.5 h-3.5" />
           </button>
         </div>
@@ -187,13 +192,13 @@ export const StageLiveTester: React.FC<StageLiveTesterProps> = ({
       <div className="bg-white border border-zinc-200 rounded-xl p-6 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-100 pb-3">
           <div className="flex items-center gap-2 flex-wrap">
-            <span className="text-xs text-zinc-500">טקסטים מהירים לבדיקה:</span>
+            <span className="text-xs text-zinc-500">{tr('טקסטים מהירים לבדיקה:', 'Quick sample texts:')}</span>
             <button
               type="button"
               onClick={() => applySamplePreset(activeChars || 'אבגדהוזחטיכלמנסעפצקרשת', direction)}
               className="px-2.5 py-1 text-xs bg-zinc-100 hover:bg-zinc-200/80 text-zinc-700 rounded-md transition-colors"
             >
-              כל האותיות
+              {tr('כל האותיות', 'All glyphs')}
             </button>
             <button
               type="button"
@@ -205,7 +210,7 @@ export const StageLiveTester: React.FC<StageLiveTesterProps> = ({
               }
               className="px-2.5 py-1 text-xs bg-zinc-100 hover:bg-zinc-200/80 text-zinc-700 rounded-md transition-colors"
             >
-              משפט בעברית
+              {tr('משפט בעברית', 'Hebrew pangram')}
             </button>
             <button
               type="button"
@@ -214,7 +219,7 @@ export const StageLiveTester: React.FC<StageLiveTesterProps> = ({
               }
               className="px-2.5 py-1 text-xs bg-zinc-100 hover:bg-zinc-200/80 text-zinc-700 rounded-md transition-colors"
             >
-              פיסוק ומספרים
+              {tr('פיסוק ומספרים', 'Digits & punct.')}
             </button>
             <button
               type="button"
@@ -228,7 +233,7 @@ export const StageLiveTester: React.FC<StageLiveTesterProps> = ({
           </div>
           {compiled && (
             <span className="text-xs text-zinc-500 font-mono tabular-nums">
-              {compiled.familyName} · {compiled.glyphCount} תווים
+              {compiled.familyName} · {compiled.glyphCount} {tr('תווים', 'glyphs')}
             </span>
           )}
         </div>
@@ -241,7 +246,7 @@ export const StageLiveTester: React.FC<StageLiveTesterProps> = ({
             setTestText(e.target.value);
           }}
           rows={4}
-          placeholder="הקלד כאן כדי לבדוק את הפונט שלך..."
+          placeholder={tr('הקלד כאן כדי לבדוק את הפונט שלך...', 'Type here to test your font...')}
           style={{
             fontFamily: liveFontFamily ? `'${liveFontFamily}', sans-serif` : 'inherit',
             fontSize: `${fontSize}px`,
@@ -255,8 +260,8 @@ export const StageLiveTester: React.FC<StageLiveTesterProps> = ({
       {/* Active Character Map */}
       <div className="bg-white border border-zinc-200 rounded-xl p-5 space-y-3">
         <div className="flex items-center justify-between">
-          <h3 className="text-sm font-semibold text-zinc-900">מפת תווים בפונט</h3>
-          <span className="text-xs text-zinc-500">לחץ על תו כדי להוסיף אותו לשדה למעלה</span>
+          <h3 className="text-sm font-semibold text-zinc-900">{tr('מפת תווים בפונט', 'Character Map')}</h3>
+          <span className="text-xs text-zinc-500">{tr('לחץ על תו כדי להוסיף אותו לשדה למעלה', 'Click a character to append it above')}</span>
         </div>
         <div className="flex flex-wrap gap-2">
           {glyphs

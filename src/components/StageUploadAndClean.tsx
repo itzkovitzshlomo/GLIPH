@@ -22,6 +22,7 @@ import {
   ArrowLeft,
   ArrowRight,
 } from 'lucide-react';
+import { useI18n } from '../lib/i18n';
 import type { SplitAxis, SplitDirection } from '../lib/glyphExtractor';
 import type {
   BoundingBox,
@@ -110,6 +111,7 @@ export const StageUploadAndClean: React.FC<StageUploadAndCleanProps> = ({
   onUndoErasedSourceImage,
   onResetErasedSourceImage,
 }) => {
+  const { tr, dir } = useI18n();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const eraserCanvasRef = useRef<HTMLCanvasElement>(null);
   const svgRef = useRef<SVGSVGElement>(null);
@@ -616,14 +618,14 @@ export const StageUploadAndClean: React.FC<StageUploadAndCleanProps> = ({
         {/* Step 1: Upload & Quick Samples */}
         <div className="space-y-3">
           <div className="flex items-center justify-between">
-            <h2 className="text-sm font-semibold text-zinc-900">1. בחירת תמונה</h2>
+            <h2 className="text-sm font-semibold text-zinc-900">{tr('1. בחירת תמונה', '1. Choose Image')}</h2>
             {sourceDataUrl && (
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
                 className="text-xs font-medium text-[#2563EB] hover:text-[#1D4ED8] transition-colors whitespace-nowrap"
               >
-                החלף תמונה
+                {tr('החלף תמונה', 'Replace Image')}
               </button>
             )}
           </div>
@@ -660,9 +662,11 @@ export const StageUploadAndClean: React.FC<StageUploadAndCleanProps> = ({
             }`}
           >
             <Upload className="w-5 h-5 mx-auto text-zinc-500 mb-1.5" />
-            <p className="text-sm font-medium text-zinc-800">גרור תמונה לכאן או לחץ לבחירה</p>
+            <p className="text-sm font-medium text-zinc-800">
+              {tr('גרור תמונה לכאן או לחץ לבחירה', 'Drag an image here or click to browse')}
+            </p>
             <p className="text-xs text-zinc-500 mt-1">
-              צילום, סריקה, PNG/JPG או קובץ פרויקט .glyphcraft
+              {tr('צילום, סריקה, PNG/JPG או קובץ פרויקט .glyphcraft', 'Photo, scan, PNG/JPG, or .glyphcraft project')}
             </p>
           </div>
 
@@ -675,7 +679,7 @@ export const StageUploadAndClean: React.FC<StageUploadAndCleanProps> = ({
               }}
               className="px-3 py-2 text-xs font-medium text-zinc-700 bg-zinc-100 hover:bg-zinc-200/80 rounded-lg transition-colors whitespace-nowrap"
             >
-              דוגמה בעברית
+              {tr('דוגמה בעברית', 'Hebrew Sample')}
             </button>
             <button
               type="button"
@@ -685,7 +689,7 @@ export const StageUploadAndClean: React.FC<StageUploadAndCleanProps> = ({
               }}
               className="px-3 py-2 text-xs font-medium text-zinc-700 bg-zinc-100 hover:bg-zinc-200/80 rounded-lg transition-colors whitespace-nowrap"
             >
-              דוגמה באנגלית
+              {tr('דוגמה באנגלית', 'English Sample')}
             </button>
           </div>
         </div>
@@ -694,10 +698,10 @@ export const StageUploadAndClean: React.FC<StageUploadAndCleanProps> = ({
 
         {/* Step 2: Essential Everyday Settings */}
         <div className="space-y-4">
-          <h2 className="text-sm font-semibold text-zinc-900">2. הגדרות בסיסיות</h2>
+          <h2 className="text-sm font-semibold text-zinc-900">{tr('2. הגדרות בסיסיות', '2. Basic Settings')}</h2>
 
           <div className="space-y-1.5">
-            <span className="block text-xs text-zinc-600">שיטת בניית הפונט</span>
+            <span className="block text-xs text-zinc-600">{tr('שיטת בניית הפונט', 'Font Build Mode')}</span>
             <div className="grid grid-cols-2 gap-1 p-1 bg-zinc-100 rounded-lg">
               <button
                 type="button"
@@ -708,7 +712,7 @@ export const StageUploadAndClean: React.FC<StageUploadAndCleanProps> = ({
                     : 'text-zinc-600 hover:text-zinc-900'
                 }`}
               >
-                וקטורי מוחלק
+                {tr('וקטורי מוחלק', 'Smooth Vector')}
               </button>
               <button
                 type="button"
@@ -719,18 +723,21 @@ export const StageUploadAndClean: React.FC<StageUploadAndCleanProps> = ({
                     : 'text-zinc-600 hover:text-zinc-900'
                 }`}
               >
-                תמונה מקורית (ללא וקטור)
+                {tr('תמונה מקורית (ללא וקטור)', 'Original Image (No Vector)')}
               </button>
             </div>
             {fontMode === 'raster' && (
               <p className="text-[11px] text-zinc-500 leading-relaxed">
-                שומר על הפיקסלים, הצבעים והמרקם המקוריים מהתמונה בתוך קובץ הפונט ללא המרה לקווים.
+                {tr(
+                  'שומר על הפיקסלים, הצבעים והמרקם המקוריים מהתמונה בתוך קובץ הפונט ללא המרה לקווים.',
+                  'Preserves the original pixels, colors, and texture directly inside the font without vector tracing.'
+                )}
               </p>
             )}
           </div>
 
           <div className="space-y-1.5">
-            <span className="block text-xs text-zinc-600">מה יש בתמונה?</span>
+            <span className="block text-xs text-zinc-600">{tr('מה יש בתמונה?', 'Image Contents')}</span>
             <div className="grid grid-cols-2 gap-1 p-1 bg-zinc-100 rounded-lg">
               <button
                 type="button"
@@ -739,7 +746,7 @@ export const StageUploadAndClean: React.FC<StageUploadAndCleanProps> = ({
                   !singleGlyphMode ? 'bg-white text-zinc-900 shadow-xs' : 'text-zinc-600 hover:text-zinc-900'
                 }`}
               >
-                גיליון אותיות
+                {tr('גיליון אותיות', 'Glyph Sheet')}
               </button>
               <button
                 type="button"
@@ -748,13 +755,13 @@ export const StageUploadAndClean: React.FC<StageUploadAndCleanProps> = ({
                   singleGlyphMode ? 'bg-white text-zinc-900 shadow-xs' : 'text-zinc-600 hover:text-zinc-900'
                 }`}
               >
-                אות בודדת
+                {tr('אות בודדת', 'Single Glyph')}
               </button>
             </div>
           </div>
 
           <div className="space-y-1.5">
-            <span className="block text-xs text-zinc-600">שפת הפונט וכיוון קריאה</span>
+            <span className="block text-xs text-zinc-600">{tr('שפת הפונט וכיוון קריאה', 'Font Script & Direction')}</span>
             <div className="grid grid-cols-2 gap-1 p-1 bg-zinc-100 rounded-lg">
               <button
                 type="button"
@@ -763,7 +770,7 @@ export const StageUploadAndClean: React.FC<StageUploadAndCleanProps> = ({
                   direction === 'rtl' ? 'bg-white text-zinc-900 shadow-xs' : 'text-zinc-600 hover:text-zinc-900'
                 }`}
               >
-                עברית (RTL)
+                {tr('עברית (RTL)', 'Hebrew (RTL)')}
               </button>
               <button
                 type="button"
@@ -772,7 +779,7 @@ export const StageUploadAndClean: React.FC<StageUploadAndCleanProps> = ({
                   direction === 'ltr' ? 'bg-white text-zinc-900 shadow-xs' : 'text-zinc-600 hover:text-zinc-900'
                 }`}
               >
-                אנגלית (LTR)
+                {tr('אנגלית (LTR)', 'English (LTR)')}
               </button>
             </div>
           </div>
@@ -780,7 +787,9 @@ export const StageUploadAndClean: React.FC<StageUploadAndCleanProps> = ({
           {fontMode === 'raster' && (
             <div className="space-y-2.5 border border-zinc-200 rounded-lg p-3 bg-zinc-50/70">
               <label className="flex items-center justify-between cursor-pointer">
-                <span className="text-xs font-medium text-zinc-800">הפוך רקע לשקוף סביב האותיות</span>
+                <span className="text-xs font-medium text-zinc-800">
+                  {tr('הפוך רקע לשקוף סביב האותיות', 'Make background transparent')}
+                </span>
                 <input
                   type="checkbox"
                   checked={rasterRemoveBg}
@@ -792,7 +801,7 @@ export const StageUploadAndClean: React.FC<StageUploadAndCleanProps> = ({
               {rasterRemoveBg && (
                 <label className="block space-y-1">
                   <div className="flex justify-between text-xs">
-                    <span className="text-zinc-700">רגישות להסרת רקע</span>
+                    <span className="text-zinc-700">{tr('רגישות להסרת רקע', 'Background removal tolerance')}</span>
                     <span className="font-mono tabular-nums text-zinc-500">{rasterBgTolerance}</span>
                   </div>
                   <input
@@ -810,7 +819,7 @@ export const StageUploadAndClean: React.FC<StageUploadAndCleanProps> = ({
           )}
 
           <div className="space-y-1.5">
-            <span className="block text-xs text-zinc-600">איכות התמונה המקורית</span>
+            <span className="block text-xs text-zinc-600">{tr('איכות התמונה המקורית', 'Source Image Quality')}</span>
             <div className="grid grid-cols-3 gap-1 p-1 bg-zinc-100 rounded-lg">
               <button
                 type="button"
@@ -821,7 +830,7 @@ export const StageUploadAndClean: React.FC<StageUploadAndCleanProps> = ({
                     : 'text-zinc-600 hover:text-zinc-900'
                 }`}
               >
-                צילום מטושטש
+                {tr('צילום מטושטש', 'Blurry Photo')}
               </button>
               <button
                 type="button"
@@ -832,7 +841,7 @@ export const StageUploadAndClean: React.FC<StageUploadAndCleanProps> = ({
                     : 'text-zinc-600 hover:text-zinc-900'
                 }`}
               >
-                סריקה רגילה
+                {tr('סריקה רגילה', 'Regular Scan')}
               </button>
               <button
                 type="button"
@@ -843,14 +852,14 @@ export const StageUploadAndClean: React.FC<StageUploadAndCleanProps> = ({
                     : 'text-zinc-600 hover:text-zinc-900'
                 }`}
               >
-                תמונה חדה
+                {tr('תמונה חדה', 'Crisp Image')}
               </button>
             </div>
           </div>
 
           <label className="block space-y-1">
             <div className="flex justify-between text-xs">
-              <span className="text-zinc-700">גודל אותיות כללי</span>
+              <span className="text-zinc-700">{tr('גודל אותיות כללי', 'Global Glyph Size')}</span>
               <span className="font-mono tabular-nums text-zinc-500">{smooth.targetCapHeight}</span>
             </div>
             <input
@@ -869,10 +878,10 @@ export const StageUploadAndClean: React.FC<StageUploadAndCleanProps> = ({
           {fontMode === 'vector' && (
             <label className="block space-y-1">
               <div className="flex justify-between text-xs">
-                <span className="text-zinc-700">עובי קו כללי</span>
+                <span className="text-zinc-700">{tr('עובי קו כללי', 'Global Stroke Weight')}</span>
                 <span className="font-mono tabular-nums text-zinc-500" dir="ltr">
                   {(smooth.fontWeightDelta ?? 0) === 0
-                    ? 'רגיל'
+                    ? tr('רגיל', 'Regular')
                     : (smooth.fontWeightDelta ?? 0) > 0
                     ? `+${smooth.fontWeightDelta}`
                     : smooth.fontWeightDelta}
@@ -893,7 +902,7 @@ export const StageUploadAndClean: React.FC<StageUploadAndCleanProps> = ({
           )}
 
           <label className="flex items-center justify-between pt-0.5 cursor-pointer">
-            <span className="text-xs text-zinc-700">אותיות בהירות על רקע כהה</span>
+            <span className="text-xs text-zinc-700">{tr('אותיות בהירות על רקע כהה', 'Light ink on dark background')}</span>
             <input
               type="checkbox"
               checked={cleanup.invert}
@@ -914,7 +923,7 @@ export const StageUploadAndClean: React.FC<StageUploadAndCleanProps> = ({
           >
             <span className="flex items-center gap-1.5">
               <SlidersHorizontal className="w-3.5 h-3.5 text-zinc-500" />
-              <span>הגדרות מתקדמות לניקוי והחלקה</span>
+              <span>{tr('הגדרות מתקדמות לניקוי והחלקה', 'Advanced Cleanup & Smoothing')}</span>
             </span>
             <ChevronDown
               className={`w-4 h-4 text-zinc-500 transition-transform ${showAdvanced ? 'rotate-180' : ''}`}
@@ -930,13 +939,13 @@ export const StageUploadAndClean: React.FC<StageUploadAndCleanProps> = ({
                   className="text-xs text-zinc-500 hover:text-zinc-900 flex items-center gap-1"
                 >
                   <RotateCcw className="w-3 h-3" />
-                  <span>איפוס לברירת מחדל</span>
+                  <span>{tr('איפוס לברירת מחדל', 'Reset to default')}</span>
                 </button>
               </div>
 
               <label className="block space-y-1">
                 <div className="flex justify-between text-xs">
-                  <span className="text-zinc-700">הגדלת רזולוציה</span>
+                  <span className="text-zinc-700">{tr('הגדלת רזולוציה', 'Upscale Factor')}</span>
                   <span className="font-mono tabular-nums text-zinc-500">{cleanup.upscaleFactor}x</span>
                 </div>
                 <input
@@ -952,7 +961,7 @@ export const StageUploadAndClean: React.FC<StageUploadAndCleanProps> = ({
 
               <label className="block space-y-1">
                 <div className="flex justify-between text-xs">
-                  <span className="text-zinc-700">סינון רעש ונקודות</span>
+                  <span className="text-zinc-700">{tr('סינון רעש ונקודות', 'Denoise Radius')}</span>
                   <span className="font-mono tabular-nums text-zinc-500">{cleanup.denoiseRadius.toFixed(1)}</span>
                 </div>
                 <input
@@ -968,7 +977,7 @@ export const StageUploadAndClean: React.FC<StageUploadAndCleanProps> = ({
 
               <label className="block space-y-1">
                 <div className="flex justify-between text-xs">
-                  <span className="text-zinc-700">חידוד שוליים</span>
+                  <span className="text-zinc-700">{tr('חידוד שוליים', 'Edge Sharpening')}</span>
                   <span className="font-mono tabular-nums text-zinc-500">{cleanup.sharpenAmount.toFixed(2)}</span>
                 </div>
                 <input
@@ -984,7 +993,7 @@ export const StageUploadAndClean: React.FC<StageUploadAndCleanProps> = ({
 
               <label className="block space-y-1">
                 <div className="flex justify-between text-xs">
-                  <span className="text-zinc-700">ניקוי שיניים ושבבים</span>
+                  <span className="text-zinc-700">{tr('ניקוי שיניים ושבבים', 'Despeckle Strength')}</span>
                   <span className="font-mono tabular-nums text-zinc-500">{cleanup.despeckleStrength}</span>
                 </div>
                 <input
@@ -999,7 +1008,7 @@ export const StageUploadAndClean: React.FC<StageUploadAndCleanProps> = ({
               </label>
 
               <div className="space-y-1.5">
-                <span className="block text-xs text-zinc-700">שיטת הפרדת רקע</span>
+                <span className="block text-xs text-zinc-700">{tr('שיטת הפרדת רקע', 'Threshold Mode')}</span>
                 <div className="grid grid-cols-3 gap-1 p-1 bg-zinc-100 rounded-lg">
                   {(['adaptive', 'otsu', 'manual'] as const).map((mode) => (
                     <button
@@ -1012,7 +1021,11 @@ export const StageUploadAndClean: React.FC<StageUploadAndCleanProps> = ({
                           : 'text-zinc-600 hover:text-zinc-900'
                       }`}
                     >
-                      {mode === 'adaptive' ? 'חכם' : mode === 'otsu' ? 'אוטומטי' : 'ידני'}
+                      {mode === 'adaptive'
+                        ? tr('חכם', 'Adaptive')
+                        : mode === 'otsu'
+                        ? tr('אוטומטי', 'Auto')
+                        : tr('ידני', 'Manual')}
                     </button>
                   ))}
                 </div>
@@ -1029,7 +1042,7 @@ export const StageUploadAndClean: React.FC<StageUploadAndCleanProps> = ({
                 {cleanup.thresholdMode === 'adaptive' && (
                   <label className="block space-y-1 pt-1">
                     <div className="flex justify-between text-xs text-zinc-500">
-                      <span>רגישות תאורה</span>
+                      <span>{tr('רגישות תאורה', 'Lighting Bias')}</span>
                       <span className="font-mono tabular-nums">{cleanup.adaptiveBias}</span>
                     </div>
                     <input
@@ -1050,7 +1063,7 @@ export const StageUploadAndClean: React.FC<StageUploadAndCleanProps> = ({
 
                   <label className="block space-y-1">
                     <div className="flex justify-between text-xs">
-                      <span className="text-zinc-700">החלקת גבשושים</span>
+                      <span className="text-zinc-700">{tr('החלקת גבשושים', 'Curve Simplify')}</span>
                       <span className="font-mono tabular-nums text-zinc-500">
                         {smooth.curveSimplifyTolerance.toFixed(1)}px
                       </span>
@@ -1070,7 +1083,7 @@ export const StageUploadAndClean: React.FC<StageUploadAndCleanProps> = ({
 
                   <label className="block space-y-1">
                     <div className="flex justify-between text-xs">
-                      <span className="text-zinc-700">עיגול פינות</span>
+                      <span className="text-zinc-700">{tr('עיגול פינות', 'Corner Rounding')}</span>
                       <span className="font-mono tabular-nums text-zinc-500">{smooth.alphaMax.toFixed(2)}</span>
                     </div>
                     <input
@@ -1086,7 +1099,7 @@ export const StageUploadAndClean: React.FC<StageUploadAndCleanProps> = ({
 
                   <label className="block space-y-1">
                     <div className="flex justify-between text-xs">
-                      <span className="text-zinc-700">יישור קווים ישרים</span>
+                      <span className="text-zinc-700">{tr('יישור קווים ישרים', 'Straighten Lines')}</span>
                       <span className="font-mono tabular-nums text-zinc-500">
                         {smooth.straightenThresholdDeg.toFixed(1)}°
                       </span>
@@ -1106,7 +1119,7 @@ export const StageUploadAndClean: React.FC<StageUploadAndCleanProps> = ({
 
                   <label className="block space-y-1">
                     <div className="flex justify-between text-xs">
-                      <span className="text-zinc-700">דיוק עקומות בזייה (Opt Tolerance)</span>
+                      <span className="text-zinc-700">{tr('דיוק עקומות בזייה (Opt Tolerance)', 'Bezier Opt Tolerance')}</span>
                       <span className="font-mono tabular-nums text-zinc-500">
                         {smooth.optTolerance.toFixed(2)}
                       </span>
@@ -1126,7 +1139,7 @@ export const StageUploadAndClean: React.FC<StageUploadAndCleanProps> = ({
 
                   <label className="block space-y-1">
                     <div className="flex justify-between text-xs">
-                      <span className="text-zinc-700">סינון לכלוך זעיר</span>
+                      <span className="text-zinc-700">{tr('סינון לכלוך זעיר', 'Noise Specks Filter (Turd Size)')}</span>
                       <span className="font-mono tabular-nums text-zinc-500">{smooth.turdSize}</span>
                     </div>
                     <input
@@ -1142,7 +1155,7 @@ export const StageUploadAndClean: React.FC<StageUploadAndCleanProps> = ({
 
                   <label className="block space-y-1">
                     <div className="flex justify-between text-xs">
-                      <span className="text-zinc-700">מרווח צד ברירת מחדל (Sidebearing)</span>
+                      <span className="text-zinc-700">{tr('מרווח צד ברירת מחדל (Sidebearing)', 'Default Sidebearing')}</span>
                       <span className="font-mono tabular-nums text-zinc-500">{smooth.sideBearing} UPM</span>
                     </div>
                     <input
@@ -1159,7 +1172,7 @@ export const StageUploadAndClean: React.FC<StageUploadAndCleanProps> = ({
                   </label>
 
                   <label className="flex items-center justify-between pt-1 cursor-pointer">
-                    <span className="text-xs text-zinc-700">יישור אוטומטי לגובה שורה (Auto Baseline)</span>
+                    <span className="text-xs text-zinc-700">{tr('יישור אוטומטי לגובה שורה (Auto Baseline)', 'Auto Baseline Alignment')}</span>
                     <input
                       type="checkbox"
                       checked={smooth.autoBaseline}
@@ -1171,7 +1184,7 @@ export const StageUploadAndClean: React.FC<StageUploadAndCleanProps> = ({
                   </label>
 
                   <label className="flex items-center justify-between pt-1 cursor-pointer">
-                    <span className="text-xs text-zinc-700">איזון אופטי לאותיות עגולות</span>
+                    <span className="text-xs text-zinc-700">{tr('איזון אופטי לאותיות עגולות', 'Optical Overshoot for Round Glyphs')}</span>
                     <input
                       type="checkbox"
                       checked={smooth.opticalOvershoot !== false}
@@ -1206,7 +1219,9 @@ export const StageUploadAndClean: React.FC<StageUploadAndCleanProps> = ({
                     : 'text-zinc-600 hover:text-zinc-900'
                 }`}
               >
-                {fontMode === 'raster' ? 'אותיות מהתמונה' : 'אותיות מנוקות'}
+                {fontMode === 'raster'
+                  ? tr('אותיות מהתמונה', 'Image Glyphs')
+                  : tr('אותיות מנוקות', 'Cleaned Glyphs')}
               </button>
               <button
                 type="button"
@@ -1223,7 +1238,7 @@ export const StageUploadAndClean: React.FC<StageUploadAndCleanProps> = ({
                     : 'text-zinc-600 hover:text-zinc-900'
                 }`}
               >
-                שחור-לבן
+                {tr('שחור-לבן', 'B&W')}
               </button>
               <button
                 type="button"
@@ -1240,7 +1255,7 @@ export const StageUploadAndClean: React.FC<StageUploadAndCleanProps> = ({
                     : 'text-zinc-600 hover:text-zinc-900'
                 }`}
               >
-                מקור
+                {tr('מקור', 'Original')}
               </button>
             </div>
 
@@ -1259,10 +1274,10 @@ export const StageUploadAndClean: React.FC<StageUploadAndCleanProps> = ({
                     ? 'border-amber-600 bg-amber-600 text-white'
                     : 'border-zinc-300 bg-white hover:bg-zinc-50 text-zinc-800'
                 }`}
-                title="פצל אותיות מחוברות (למעלה, למטה, ימין ושמאל)"
+                title={tr('פצל אותיות מחוברות (למעלה, למטה, ימין ושמאל)', 'Split touching glyphs (top, bottom, right, left)')}
               >
                 <Scissors className="w-3.5 h-3.5" />
-                <span>{isSplitMode ? 'פיצול פעיל' : 'פצל אות'}</span>
+                <span>{isSplitMode ? tr('פיצול פעיל', 'Split Active') : tr('פצל אות', 'Split Glyph')}</span>
               </button>
             )}
 
@@ -1283,10 +1298,10 @@ export const StageUploadAndClean: React.FC<StageUploadAndCleanProps> = ({
                     ? 'border-[#2563EB] bg-[#2563EB] text-white'
                     : 'border-zinc-300 bg-white hover:bg-zinc-50 text-zinc-800'
                 }`}
-                title="בחר כמה חלקים של אות וחבר אותם לאות אחת"
+                title={tr('בחר כמה חלקים של אות וחבר אותם לאות אחת', 'Select multiple parts and merge into one glyph')}
               >
                 <Merge className="w-3.5 h-3.5" />
-                <span>{isMergeMode ? 'חיבור חלקים פעיל' : 'חבר חלקים'}</span>
+                <span>{isMergeMode ? tr('חיבור חלקים פעיל', 'Merge Active') : tr('חבר חלקים', 'Merge Parts')}</span>
               </button>
             )}
 
@@ -1304,24 +1319,24 @@ export const StageUploadAndClean: React.FC<StageUploadAndCleanProps> = ({
                     ? 'border-red-600 bg-red-600 text-white'
                     : 'border-zinc-300 bg-white hover:bg-zinc-50 text-zinc-800'
                 }`}
-                title="מחק כתמים או קווים מיותרים ישירות מהתמונה"
+                title={tr('מחק כתמים או קווים מיותרים ישירות מהתמונה', 'Erase spots or stray lines directly from image')}
               >
                 <Eraser className="w-3.5 h-3.5" />
-                <span>{isEraserMode ? 'מחק פעיל' : 'מחק כתמים'}</span>
+                <span>{isEraserMode ? tr('מחק פעיל', 'Eraser Active') : tr('מחק כתמים', 'Eraser')}</span>
               </button>
             )}
 
             {sourceDataUrl && (processed || isEraserMode) && (
               <div
                 className="flex items-center gap-0.5 p-1 bg-zinc-100 rounded-lg border border-zinc-200"
-                title="זום בתצוגה (או Ctrl + גלגלת עכבר · + / - / 0)"
+                title={tr('זום בתצוגה (או Ctrl + גלגלת עכבר · + / - / 0)', 'Zoom view (Ctrl + scroll · + / - / 0)')}
               >
                 <button
                   type="button"
                   disabled={zoom <= 0.5}
                   onClick={() => stepZoom(-1)}
                   className="p-1.5 rounded-md text-zinc-700 hover:bg-white hover:text-zinc-950 disabled:opacity-35 transition-colors"
-                  title="הקטן תצוגה (-)"
+                  title={tr('הקטן תצוגה (-)', 'Zoom Out (-)')}
                 >
                   <ZoomOut className="w-3.5 h-3.5" />
                 </button>
@@ -1330,7 +1345,7 @@ export const StageUploadAndClean: React.FC<StageUploadAndCleanProps> = ({
                   onClick={resetZoom}
                   dir="ltr"
                   className="px-2 py-1 text-xs font-mono font-semibold tabular-nums text-zinc-800 hover:bg-white rounded-md min-w-[50px] text-center transition-colors"
-                  title="אפס זום ל-100% (0)"
+                  title={tr('אפס זום ל-100% (0)', 'Reset Zoom to 100% (0)')}
                 >
                   {Math.round(zoom * 100)}%
                 </button>
@@ -1339,7 +1354,7 @@ export const StageUploadAndClean: React.FC<StageUploadAndCleanProps> = ({
                   disabled={zoom >= 6}
                   onClick={() => stepZoom(1)}
                   className="p-1.5 rounded-md text-zinc-700 hover:bg-white hover:text-zinc-950 disabled:opacity-35 transition-colors"
-                  title="הגדל תצוגה (+)"
+                  title={tr('הגדל תצוגה (+)', 'Zoom In (+)')}
                 >
                   <ZoomIn className="w-3.5 h-3.5" />
                 </button>
@@ -1348,7 +1363,7 @@ export const StageUploadAndClean: React.FC<StageUploadAndCleanProps> = ({
                     type="button"
                     onClick={resetZoom}
                     className="p-1.5 rounded-md text-zinc-600 hover:bg-white hover:text-zinc-950 transition-colors"
-                    title="התאם תמונה למסך (100%)"
+                    title={tr('התאם תמונה למסך (100%)', 'Fit image to screen (100%)')}
                   >
                     <Maximize2 className="w-3.5 h-3.5" />
                   </button>
@@ -1362,7 +1377,7 @@ export const StageUploadAndClean: React.FC<StageUploadAndCleanProps> = ({
                         ? 'bg-[#2563EB] text-white'
                         : 'text-zinc-700 hover:bg-white hover:text-zinc-950'
                     }`}
-                    title="הזזת התמונה בגרירה (או החזק מקש רווח וגרור)"
+                    title={tr('הזזת התמונה בגרירה (או החזק מקש רווח וגרור)', 'Pan image (or hold Space and drag)')}
                   >
                     <Hand className="w-3.5 h-3.5" />
                   </button>
@@ -1374,7 +1389,7 @@ export const StageUploadAndClean: React.FC<StageUploadAndCleanProps> = ({
           <div className="flex items-center gap-3 flex-wrap">
             {processed && (
               <span className="text-xs text-zinc-500 tabular-nums">
-                {glyphs.length} אותיות זוהו
+                {tr(`${glyphs.length} אותיות זוהו`, `${glyphs.length} glyphs detected`)}
               </span>
             )}
 
@@ -1387,14 +1402,14 @@ export const StageUploadAndClean: React.FC<StageUploadAndCleanProps> = ({
                   className="px-3.5 py-2 text-xs font-medium rounded-lg border border-zinc-300 bg-white hover:bg-zinc-50 text-zinc-800 transition-colors flex items-center gap-1.5 disabled:opacity-50 whitespace-nowrap"
                 >
                   <Sparkles className="w-3.5 h-3.5 text-[#2563EB]" />
-                  <span>{isRecognizingAi ? 'מזהה תווים...' : 'זיהוי אותיות אוטומטי'}</span>
+                  <span>{isRecognizingAi ? tr('מזהה תווים...', 'Recognizing...') : tr('זיהוי אותיות אוטומטי', 'Auto-Recognize Glyphs')}</span>
                 </button>
                 <button
                   type="button"
                   onClick={onGoToGlyphEditor}
                   className="px-4 py-2 text-xs font-semibold rounded-lg bg-[#2563EB] hover:bg-[#1D4ED8] text-white transition-colors flex items-center gap-1.5 whitespace-nowrap"
                 >
-                  <span>המשך למיפוי ועריכה</span>
+                  <span>{tr('המשך למיפוי ועריכה', 'Continue to Glyphs')}</span>
                   <ChevronLeft className="w-3.5 h-3.5" />
                 </button>
               </>
@@ -1406,10 +1421,10 @@ export const StageUploadAndClean: React.FC<StageUploadAndCleanProps> = ({
           <div className="px-5 py-2.5 bg-red-50/75 border-b border-red-200 flex flex-wrap items-center justify-between gap-3 text-xs">
             <div className="flex items-center gap-4 flex-wrap">
               <span className="font-semibold text-red-950">
-                גרור על התמונה כדי למחוק כתמים או לכלוך:
+                {tr('גרור על התמונה כדי למחוק כתמים או לכלוך:', 'Drag over the image to erase spots or noise:')}
               </span>
               <label className="flex items-center gap-2 text-red-950">
-                <span>גודל מחק:</span>
+                <span>{tr('גודל מחק:', 'Brush size:')}</span>
                 <input
                   type="range"
                   min={6}
@@ -1428,7 +1443,7 @@ export const StageUploadAndClean: React.FC<StageUploadAndCleanProps> = ({
                   onChange={(e) => setShowVectorGuide(e.target.checked)}
                   className="w-3.5 h-3.5 accent-red-600 rounded"
                 />
-                <span>הצג קווי אותיות</span>
+                <span>{tr('הצג קווי אותיות', 'Show glyph outlines')}</span>
               </label>
             </div>
 
@@ -1440,7 +1455,7 @@ export const StageUploadAndClean: React.FC<StageUploadAndCleanProps> = ({
                 className="px-2.5 py-1 text-xs font-medium border border-red-300 bg-white hover:bg-red-50 text-red-900 rounded-md flex items-center gap-1 disabled:opacity-40"
               >
                 <Undo2 className="w-3.5 h-3.5" />
-                <span>בטל</span>
+                <span>{tr('בטל', 'Undo')}</span>
               </button>
               <button
                 type="button"
@@ -1449,7 +1464,7 @@ export const StageUploadAndClean: React.FC<StageUploadAndCleanProps> = ({
                 className="px-2.5 py-1 text-xs font-medium border border-red-300 bg-white hover:bg-red-50 text-red-900 rounded-md flex items-center gap-1 disabled:opacity-40"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
-                <span>אפס תמונה</span>
+                <span>{tr('אפס תמונה', 'Reset Image')}</span>
               </button>
               <button
                 type="button"
@@ -1457,7 +1472,7 @@ export const StageUploadAndClean: React.FC<StageUploadAndCleanProps> = ({
                 className="px-2.5 py-1 text-xs font-semibold bg-zinc-900 hover:bg-zinc-800 text-white rounded-md flex items-center gap-1"
               >
                 <Check className="w-3.5 h-3.5" />
-                <span>סיום</span>
+                <span>{tr('סיום', 'Done')}</span>
               </button>
             </div>
           </div>
@@ -1477,7 +1492,7 @@ export const StageUploadAndClean: React.FC<StageUploadAndCleanProps> = ({
                 className="px-3 py-1.5 text-xs font-semibold rounded-lg border border-amber-200 bg-amber-50 hover:bg-amber-100 text-amber-900 transition-colors flex items-center gap-1.5 whitespace-nowrap"
               >
                 <Scissors className="w-3.5 h-3.5" />
-                <span>פיצול אותיות (למעלה / למטה / ימין / שמאל)</span>
+                <span>{tr('פיצול אותיות (למעלה / למטה / ימין / שמאל)', 'Split Glyphs (Top / Bottom / Right / Left)')}</span>
               </button>
               {glyphs.length > 1 && (
                 <button
@@ -1491,13 +1506,19 @@ export const StageUploadAndClean: React.FC<StageUploadAndCleanProps> = ({
                   className="px-3 py-1.5 text-xs font-semibold rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 text-[#1D4ED8] transition-colors flex items-center gap-1.5 whitespace-nowrap"
                 >
                   <Merge className="w-3.5 h-3.5" />
-                  <span>בחירה וחיבור חלקים לאות אחת</span>
+                  <span>{tr('בחירה וחיבור חלקים לאות אחת', 'Select & Merge Parts')}</span>
                 </button>
               )}
               <span className="text-zinc-600">
                 {glyphs.length > 1
-                  ? 'לחץ על אות לעריכה, חבר חלקיקים או פצל אותיות מחוברות לכל כיוון.'
-                  : 'לחץ על האות בתמונה כדי ללטש או לתקן אותה, או לחץ על "המשך למיפוי ועריכה".'}
+                  ? tr(
+                      'לחץ על אות לעריכה, חבר חלקיקים או פצל אותיות מחוברות לכל כיוון.',
+                      'Click a glyph to edit, merge fragments, or split touching letters in any direction.'
+                    )
+                  : tr(
+                      'לחץ על האות בתמונה כדי ללטש או לתקן אותה, או לחץ על "המשך למיפוי ועריכה".',
+                      'Click the glyph to polish or edit it, or click "Continue to Glyphs".'
+                    )}
               </span>
             </div>
             {aiMessage && <span className="font-medium text-[#1D4ED8]">{aiMessage}</span>}
@@ -1507,7 +1528,9 @@ export const StageUploadAndClean: React.FC<StageUploadAndCleanProps> = ({
         {!isEraserMode && glyphs.length > 0 && isSplitMode && (
           <div className="px-5 py-2.5 bg-amber-50/90 border-b border-amber-200 flex flex-wrap items-center justify-between gap-3 text-xs">
             <div className="flex items-center gap-2.5 flex-wrap">
-              <span className="font-semibold text-amber-950">בחר אופן פיצול ולחץ על האות בתמונה:</span>
+              <span className="font-semibold text-amber-950">
+                {tr('בחר אופן פיצול ולחץ על האות בתמונה:', 'Choose split mode and click the glyph:')}
+              </span>
 
               <div className="flex items-center gap-1 p-0.5 bg-white border border-amber-200 rounded-lg">
                 <button
@@ -1518,9 +1541,9 @@ export const StageUploadAndClean: React.FC<StageUploadAndCleanProps> = ({
                       ? 'bg-amber-600 text-white'
                       : 'text-amber-900 hover:bg-amber-50'
                   }`}
-                  title="קו חיתוך אנכי חופשי בעכבר (מפריד ימין ושמאל)"
+                  title={tr('קו חיתוך אנכי חופשי בעכבר (מפריד ימין ושמאל)', 'Free vertical cut line (splits right & left)')}
                 >
-                  קו ימין ↔ שמאל (|)
+                  {tr('קו ימין ↔ שמאל (|)', 'Left ↔ Right (|)')}
                 </button>
                 <button
                   type="button"
@@ -1530,9 +1553,9 @@ export const StageUploadAndClean: React.FC<StageUploadAndCleanProps> = ({
                       ? 'bg-amber-600 text-white'
                       : 'text-amber-900 hover:bg-amber-50'
                   }`}
-                  title="קו חיתוך אופקי חופשי בעכבר (מפריד למעלה ולמטה)"
+                  title={tr('קו חיתוך אופקי חופשי בעכבר (מפריד למעלה ולמטה)', 'Free horizontal cut line (splits top & bottom)')}
                 >
-                  קו למעלה ↕ למטה (—)
+                  {tr('קו למעלה ↕ למטה (—)', 'Top ↕ Bottom (—)')}
                 </button>
               </div>
 
@@ -1545,10 +1568,10 @@ export const StageUploadAndClean: React.FC<StageUploadAndCleanProps> = ({
                       ? 'bg-amber-600 text-white'
                       : 'text-amber-900 hover:bg-amber-50'
                   }`}
-                  title="פצל אוטומטית מהחלק העליון של האות"
+                  title={tr('פצל אוטומטית מהחלק העליון של האות', 'Auto-split top portion')}
                 >
                   <ArrowUp className="w-3 h-3" />
-                  <span>למעלה</span>
+                  <span>{tr('למעלה', 'Top')}</span>
                 </button>
                 <button
                   type="button"
@@ -1558,10 +1581,10 @@ export const StageUploadAndClean: React.FC<StageUploadAndCleanProps> = ({
                       ? 'bg-amber-600 text-white'
                       : 'text-amber-900 hover:bg-amber-50'
                   }`}
-                  title="פצל אוטומטית מהחלק התחתון של האות"
+                  title={tr('פצל אוטומטית מהחלק התחתון של האות', 'Auto-split bottom portion')}
                 >
                   <ArrowDown className="w-3 h-3" />
-                  <span>למטה</span>
+                  <span>{tr('למטה', 'Bottom')}</span>
                 </button>
                 <button
                   type="button"
@@ -1571,10 +1594,10 @@ export const StageUploadAndClean: React.FC<StageUploadAndCleanProps> = ({
                       ? 'bg-amber-600 text-white'
                       : 'text-amber-900 hover:bg-amber-50'
                   }`}
-                  title="פצל אוטומטית מהצד הימני של האות"
+                  title={tr('פצל אוטומטית מהצד הימני של האות', 'Auto-split right side')}
                 >
                   <ArrowRight className="w-3 h-3" />
-                  <span>ימין</span>
+                  <span>{tr('ימין', 'Right')}</span>
                 </button>
                 <button
                   type="button"
@@ -1584,17 +1607,17 @@ export const StageUploadAndClean: React.FC<StageUploadAndCleanProps> = ({
                       ? 'bg-amber-600 text-white'
                       : 'text-amber-900 hover:bg-amber-50'
                   }`}
-                  title="פצל אוטומטית מהצד השמאלי של האות"
+                  title={tr('פצל אוטומטית מהצד השמאלי של האות', 'Auto-split left side')}
                 >
                   <ArrowLeft className="w-3 h-3" />
-                  <span>שמאל</span>
+                  <span>{tr('שמאל', 'Left')}</span>
                 </button>
               </div>
             </div>
 
             <div className="flex items-center gap-2">
               <span className="text-[11px] text-amber-800 hidden xl:inline">
-                קליק ימני בתמונה מחליף | ↔ —
+                {tr('קליק ימני בתמונה מחליף | ↔ —', 'Right-click toggles | ↔ —')}
               </span>
               <button
                 type="button"
@@ -1602,7 +1625,7 @@ export const StageUploadAndClean: React.FC<StageUploadAndCleanProps> = ({
                 className="px-3 py-1.5 text-xs font-semibold bg-zinc-900 hover:bg-zinc-800 text-white rounded-lg transition-colors flex items-center gap-1 whitespace-nowrap"
               >
                 <Check className="w-3.5 h-3.5" />
-                <span>סיום</span>
+                <span>{tr('סיום', 'Done')}</span>
               </button>
             </div>
           </div>
@@ -1612,12 +1635,15 @@ export const StageUploadAndClean: React.FC<StageUploadAndCleanProps> = ({
           <div className="px-5 py-2.5 bg-blue-50/85 border-b border-blue-200 flex flex-wrap items-center justify-between gap-3 text-xs">
             <div className="flex items-center gap-2.5 flex-wrap">
               <span className="font-semibold text-blue-950">
-                בחר 2 חלקים או יותר מהתמונה (בלחיצה או בגרירת מסגרת סביבם):
+                {tr(
+                  'בחר 2 חלקים או יותר מהתמונה (בלחיצה או בגרירת מסגרת סביבם):',
+                  'Select 2 or more parts (click or drag a marquee around them):'
+                )}
               </span>
               <span className="px-2 py-0.5 rounded-md bg-white border border-blue-200 text-blue-900 font-semibold tabular-nums">
                 {selectedGlyphIds.length === 0
-                  ? 'לא נבחרו חלקים'
-                  : `נבחרו ${selectedGlyphIds.length} חלקים`}
+                  ? tr('לא נבחרו חלקים', 'None selected')
+                  : tr(`נבחרו ${selectedGlyphIds.length} חלקים`, `${selectedGlyphIds.length} selected`)}
               </span>
             </div>
 
@@ -1634,8 +1660,8 @@ export const StageUploadAndClean: React.FC<StageUploadAndCleanProps> = ({
                 <Merge className="w-3.5 h-3.5" />
                 <span>
                   {selectedGlyphIds.length >= 2
-                    ? `חבר ${selectedGlyphIds.length} חלקים לאות אחת`
-                    : 'חבר לאות אחת'}
+                    ? tr(`חבר ${selectedGlyphIds.length} חלקים לאות אחת`, `Merge ${selectedGlyphIds.length} parts`)
+                    : tr('חבר לאות אחת', 'Merge into 1 Glyph')}
                 </span>
               </button>
               <button
@@ -1646,10 +1672,10 @@ export const StageUploadAndClean: React.FC<StageUploadAndCleanProps> = ({
                   setSelectedGlyphIds([]);
                 }}
                 className="px-2.5 py-1.5 text-xs font-medium border border-red-200 bg-white hover:bg-red-50 text-red-700 rounded-lg transition-colors flex items-center gap-1 disabled:opacity-40 whitespace-nowrap"
-                title="מחק חלקיקים או לכלוך שנבחרו"
+                title={tr('מחק חלקיקים או לכלוך שנבחרו', 'Delete selected fragments or noise')}
               >
                 <Trash2 className="w-3.5 h-3.5" />
-                <span>מחק נבחרים</span>
+                <span>{tr('מחק נבחרים', 'Delete Selected')}</span>
               </button>
               <button
                 type="button"
@@ -1657,7 +1683,7 @@ export const StageUploadAndClean: React.FC<StageUploadAndCleanProps> = ({
                 onClick={() => setSelectedGlyphIds([])}
                 className="px-2.5 py-1.5 text-xs font-medium border border-blue-200 bg-white hover:bg-blue-50 text-blue-900 rounded-lg transition-colors disabled:opacity-40 whitespace-nowrap"
               >
-                נקה בחירה
+                {tr('נקה בחירה', 'Clear Selection')}
               </button>
               <button
                 type="button"
@@ -1668,7 +1694,7 @@ export const StageUploadAndClean: React.FC<StageUploadAndCleanProps> = ({
                 className="px-3 py-1.5 text-xs font-semibold bg-zinc-900 hover:bg-zinc-800 text-white rounded-lg transition-colors flex items-center gap-1 whitespace-nowrap"
               >
                 <Check className="w-3.5 h-3.5" />
-                <span>סיום</span>
+                <span>{tr('סיום', 'Done')}</span>
               </button>
             </div>
           </div>
@@ -1767,24 +1793,30 @@ export const StageUploadAndClean: React.FC<StageUploadAndCleanProps> = ({
             >
               <div className="min-w-full min-h-full w-max h-max p-6 flex items-center justify-center">
                 {!sourceDataUrl ? (
-                  <div dir="rtl" className="max-w-md text-center space-y-5">
+                  <div dir={dir} className="max-w-md text-center space-y-5">
                     <div className="w-12 h-12 rounded-xl bg-zinc-100 border border-zinc-200 flex items-center justify-center mx-auto">
                       <ImageIcon className="w-6 h-6 text-zinc-500" />
                     </div>
                     <div className="space-y-2">
                       <h3 className="text-lg font-semibold text-zinc-900">
-                        הפוך כל תמונה של אותיות לפונט מוכן לשימוש
+                        {tr(
+                          'הפוך כל תמונה של אותיות לפונט מוכן לשימוש',
+                          'Turn any image of letters into a ready-to-use font'
+                        )}
                       </h3>
                       <p className="text-sm text-zinc-600 leading-relaxed">
-                        העלה צילום, סריקה או כתב יד. התוכנה תנקה את הרקע, תהפוך את האותיות לקווים חלקים ותייצר עבורך קובץ פונט ל-Word, לעיצוב ולאינטרנט.
+                        {tr(
+                          'העלה צילום, סריקה או כתב יד. התוכנה תנקה את הרקע, תהפוך את האותיות לקווים חלקים ותייצר עבורך קובץ פונט ל-Word, לעיצוב ולאינטרנט.',
+                          'Upload a photo, scan, or handwriting. GlyphCraft cleans the background, traces smooth curves, and exports fonts for Word, design apps, and the web.'
+                        )}
                       </p>
                     </div>
                     <div className="flex items-center justify-center gap-3 text-xs text-zinc-500">
-                      <span>1. העלה תמונה</span>
+                      <span>{tr('1. העלה תמונה', '1. Upload Image')}</span>
                       <span aria-hidden="true">·</span>
-                      <span>2. בדוק ושייך תווים</span>
+                      <span>{tr('2. בדוק ושייך תווים', '2. Assign Glyphs')}</span>
                       <span aria-hidden="true">·</span>
-                      <span>3. הורד קובץ פונט</span>
+                      <span>{tr('3. הורד קובץ פונט', '3. Export Font')}</span>
                     </div>
                     <div className="flex items-center justify-center gap-3 pt-1">
                       <button
@@ -1792,7 +1824,7 @@ export const StageUploadAndClean: React.FC<StageUploadAndCleanProps> = ({
                         onClick={() => fileInputRef.current?.click()}
                         className="px-4 py-2 text-sm font-medium bg-[#09090B] hover:bg-zinc-800 text-white rounded-lg transition-colors"
                       >
-                        בחר תמונה מהמחשב
+                        {tr('בחר תמונה מהמחשב', 'Choose Image')}
                       </button>
                       <button
                         type="button"
@@ -1802,15 +1834,15 @@ export const StageUploadAndClean: React.FC<StageUploadAndCleanProps> = ({
                         }}
                         className="px-4 py-2 text-sm font-medium border border-zinc-300 bg-white hover:bg-zinc-50 text-zinc-800 rounded-lg transition-colors"
                       >
-                        נסה על דוגמה מוכנה
+                        {tr('נסה על דוגמה מוכנה', 'Try a Sample')}
                       </button>
                     </div>
                   </div>
                 ) : (
                   <div className="flex flex-col items-center">
                     {isProcessing && (
-                      <div dir="rtl" className="mb-3 text-xs font-medium text-[#2563EB]">
-                        מעבד ומחליק אותיות...
+                      <div dir={dir} className="mb-3 text-xs font-medium text-[#2563EB]">
+                        {tr('מעבד ומחליק אותיות...', 'Processing and smoothing glyphs...')}
                       </div>
                     )}
 
@@ -1902,7 +1934,7 @@ export const StageUploadAndClean: React.FC<StageUploadAndCleanProps> = ({
                       {!isEraserMode && processed && viewMode === 'original' && (
                         <img
                           src={processed.originalUpscaledDataUrl}
-                          alt="תמונת מקור"
+                          alt={tr('תמונת מקור', 'Original image')}
                           draggable={false}
                           style={pixelZoomStyle}
                           className="rounded-lg border border-zinc-200 object-contain bg-white select-none block"
@@ -1912,7 +1944,7 @@ export const StageUploadAndClean: React.FC<StageUploadAndCleanProps> = ({
                       {!isEraserMode && processed && viewMode === 'cleaned' && (
                         <img
                           src={processed.cleanedDataUrl}
-                          alt="תמונה מנוקה"
+                          alt={tr('תמונה מנוקה', 'Cleaned image')}
                           draggable={false}
                           style={pixelZoomStyle}
                           className="rounded-lg border border-zinc-200 object-contain bg-white select-none block"
@@ -2276,7 +2308,10 @@ export const StageUploadAndClean: React.FC<StageUploadAndCleanProps> = ({
                               fill="#71717A"
                               fontSize="24"
                             >
-                              לא זוהו אותיות. נסה לשנות את "איכות התמונה המקורית" או את כפתור ההיפוך.
+                              {tr(
+                                'לא זוהו אותיות. נסה לשנות את "איכות התמונה המקורית" או את כפתור ההיפוך.',
+                                'No glyphs detected. Try changing "Source Image Quality" or toggling Invert.'
+                              )}
                             </text>
                           )}
                         </svg>

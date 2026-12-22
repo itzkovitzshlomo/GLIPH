@@ -14,6 +14,7 @@ import {
   ArrowRight,
 } from 'lucide-react';
 import type { FontCoverageReport } from '../lib/glyphCoverage';
+import { useI18n } from '../lib/i18n';
 import type { CompileFontResponse, ExtractedGlyph, FontFormat, FontMetadata } from '../types/font';
 import { downloadCompleteFontBundleZip, triggerDownloadAsset } from '../lib/fontExporter';
 
@@ -34,52 +35,68 @@ interface StageExportFormatsProps {
 const DESKTOP_FORMATS: Array<{
   format: FontFormat;
   label: string;
-  title: string;
-  desc: string;
+  titleHe: string;
+  titleEn: string;
+  descHe: string;
+  descEn: string;
 }> = [
   {
     format: 'ttf',
     label: 'TTF',
-    title: 'TrueType (.ttf) — ל-Windows, Mac ו-Word',
-    desc: 'הפורמט המומלץ להתקנה במחשב ולשימוש במסמכים, מצגות ותוכנות אופיס.',
+    titleHe: 'TrueType (.ttf) — ל-Windows, Mac ו-Word',
+    titleEn: 'TrueType (.ttf) — Windows, Mac & Word',
+    descHe: 'הפורמט המומלץ להתקנה במחשב ולשימוש במסמכים, מצגות ותוכנות אופיס.',
+    descEn: 'Recommended for desktop installation, documents, slides, and Office apps.',
   },
   {
     format: 'otf',
     label: 'OTF',
-    title: 'OpenType (.otf) — לתוכנות עיצוב ודפוס',
-    desc: 'אידיאלי ל-Illustrator, Photoshop, Figma ו-InDesign.',
+    titleHe: 'OpenType (.otf) — לתוכנות עיצוב ודפוס',
+    titleEn: 'OpenType (.otf) — Design & Print',
+    descHe: 'אידיאלי ל-Illustrator, Photoshop, Figma ו-InDesign.',
+    descEn: 'Ideal for Illustrator, Photoshop, Figma, and InDesign.',
   },
 ];
 
 const WEB_FORMATS: Array<{
   format: FontFormat;
   label: string;
-  title: string;
-  desc: string;
+  titleHe: string;
+  titleEn: string;
+  descHe: string;
+  descEn: string;
 }> = [
   {
     format: 'woff2',
     label: 'WOFF2',
-    title: 'Web Font 2 (.woff2)',
-    desc: 'הפורמט המהיר והדחוס ביותר לאתרי אינטרנט ואפליקציות ווב.',
+    titleHe: 'Web Font 2 (.woff2)',
+    titleEn: 'Web Font 2 (.woff2)',
+    descHe: 'הפורמט המהיר והדחוס ביותר לאתרי אינטרנט ואפליקציות ווב.',
+    descEn: 'Fastest and most compact format for modern websites and web apps.',
   },
   {
     format: 'woff',
     label: 'WOFF',
-    title: 'Web Font (.woff)',
-    desc: 'גיבוי לדפדפנים ותיקים יותר.',
+    titleHe: 'Web Font (.woff)',
+    titleEn: 'Web Font (.woff)',
+    descHe: 'גיבוי לדפדפנים ותיקים יותר.',
+    descEn: 'Fallback format for older browsers.',
   },
   {
     format: 'svg',
     label: 'SVG',
-    title: 'SVG Font (.svg)',
-    desc: 'פורמט וקטורי לכלי חיתוך בלייזר, SVG וגרפיקה.',
+    titleHe: 'SVG Font (.svg)',
+    titleEn: 'SVG Font (.svg)',
+    descHe: 'פורמט וקטורי לכלי חיתוך בלייזר, SVG וגרפיקה.',
+    descEn: 'Vector format for laser cutters, SVG tools, and graphics.',
   },
   {
     format: 'eot',
     label: 'EOT',
-    title: 'Embedded OpenType (.eot)',
-    desc: 'תמיכה במערכות Legacy ישנות.',
+    titleHe: 'Embedded OpenType (.eot)',
+    titleEn: 'Embedded OpenType (.eot)',
+    descHe: 'תמיכה במערכות Legacy ישנות.',
+    descEn: 'Support for legacy systems.',
   },
 ];
 
@@ -101,6 +118,7 @@ export const StageExportFormats: React.FC<StageExportFormatsProps> = ({
   onAppendImage,
   onGoToGlyphs,
 }) => {
+  const { tr, isEn } = useI18n();
   const [copiedCss, setCopiedCss] = useState(false);
   const [isZipping, setIsZipping] = useState(false);
   const [showAdvancedMeta, setShowAdvancedMeta] = useState(false);
@@ -128,9 +146,9 @@ export const StageExportFormats: React.FC<StageExportFormatsProps> = ({
     return (
       <div className="bg-white border border-zinc-200 rounded-xl p-12 text-center space-y-4">
         <div className="space-y-1.5">
-          <p className="text-base font-semibold text-zinc-900">אין פונט מוכן לייצוא עדיין</p>
+          <p className="text-base font-semibold text-zinc-900">{tr('אין פונט מוכן לייצוא עדיין', 'No font ready to export yet')}</p>
           <p className="text-sm text-zinc-500">
-            העלה תמונה או טען דוגמה בשלב הראשון כדי לייצר קבצי פונט להורדה.
+            {tr('העלה תמונה או טען דוגמה בשלב הראשון כדי לייצר קבצי פונט להורדה.', 'Upload an image or load a sample in Step 1 to generate downloadable font files.')}
           </p>
         </div>
         <button
@@ -138,7 +156,7 @@ export const StageExportFormats: React.FC<StageExportFormatsProps> = ({
           onClick={onGoToUpload}
           className="px-4 py-2 text-sm font-medium bg-[#09090B] hover:bg-zinc-800 text-white rounded-lg transition-colors"
         >
-          חזור לשלב 1: תמונה וניקוי
+          {tr('חזור לשלב 1: תמונה וניקוי', 'Back to Step 1: Image & Clean')}
         </button>
       </div>
     );
@@ -148,10 +166,10 @@ export const StageExportFormats: React.FC<StageExportFormatsProps> = ({
     <div className="grid grid-cols-1 lg:grid-cols-[340px_1fr] gap-6 items-start">
       {/* Simplified Font Metadata Panel */}
       <aside className="bg-white border border-zinc-200 rounded-xl p-5 space-y-4">
-        <h2 className="text-sm font-semibold text-zinc-900">פרטי הפונט</h2>
+        <h2 className="text-sm font-semibold text-zinc-900">{tr('פרטי הפונט', 'Font Metadata')}</h2>
 
         <label className="block space-y-1">
-          <span className="text-xs text-zinc-600">שם הפונט (באנגלית עבור Word ו-Windows)</span>
+          <span className="text-xs text-zinc-600">{tr('שם הפונט (באנגלית עבור Word ו-Windows)', 'Font family name (English for Word & Windows)')}</span>
           <input
             type="text"
             dir="ltr"
@@ -162,7 +180,7 @@ export const StageExportFormats: React.FC<StageExportFormatsProps> = ({
         </label>
 
         <label className="block space-y-1">
-          <span className="text-xs text-zinc-600">סגנון / משקל</span>
+          <span className="text-xs text-zinc-600">{tr('סגנון / משקל', 'Style / Weight')}</span>
           <input
             type="text"
             dir="ltr"
@@ -174,7 +192,7 @@ export const StageExportFormats: React.FC<StageExportFormatsProps> = ({
 
         <div className="space-y-2.5 pt-1">
           <label className="flex items-center justify-between cursor-pointer text-xs text-zinc-800">
-            <span>השלם פיסוק עברי (נקודה, פסיק, גרשיים)</span>
+            <span>{tr('השלם פיסוק עברי (נקודה, פסיק, גרשיים)', 'Auto-fill basic punctuation')}</span>
             <input
               type="checkbox"
               checked={metadata.includeAutoPunctuation !== false}
@@ -185,7 +203,7 @@ export const StageExportFormats: React.FC<StageExportFormatsProps> = ({
             />
           </label>
           <label className="flex items-center justify-between cursor-pointer text-xs text-zinc-800">
-            <span>כלול ניקוד בסיסי בעברית</span>
+            <span>{tr('כלול ניקוד בסיסי בעברית', 'Include basic Hebrew Niqqud')}</span>
             <input
               type="checkbox"
               checked={Boolean(metadata.includeNiqqudGpos)}
@@ -204,7 +222,7 @@ export const StageExportFormats: React.FC<StageExportFormatsProps> = ({
           className="w-full py-2.5 px-4 text-xs font-semibold bg-[#09090B] hover:bg-zinc-800 text-white rounded-lg transition-colors flex items-center justify-center gap-2 disabled:opacity-50"
         >
           <RefreshCw className={`w-3.5 h-3.5 ${isCompiling ? 'animate-spin' : ''}`} />
-          <span>{isCompiling ? 'מכין את הקבצים...' : 'עדכן פונט עם ההגדרות'}</span>
+          <span>{isCompiling ? tr('מכין את הקבצים...', 'Building font files...') : tr('עדכן פונט עם ההגדרות', 'Rebuild Font')}</span>
         </button>
 
         <hr className="border-zinc-200" />
@@ -218,7 +236,7 @@ export const StageExportFormats: React.FC<StageExportFormatsProps> = ({
           >
             <span className="flex items-center gap-1.5">
               <SlidersHorizontal className="w-3.5 h-3.5 text-zinc-500" />
-              <span>הגדרות OpenType מתקדמות</span>
+              <span>{tr('הגדרות OpenType מתקדמות', 'Advanced OpenType Settings')}</span>
             </span>
             <ChevronDown
               className={`w-4 h-4 text-zinc-500 transition-transform ${
@@ -231,7 +249,7 @@ export const StageExportFormats: React.FC<StageExportFormatsProps> = ({
             <div className="space-y-3 pt-1">
               <div className="grid grid-cols-2 gap-3">
                 <label className="block space-y-1">
-                  <span className="text-xs text-zinc-600">יוצר / סטודיו</span>
+                  <span className="text-xs text-zinc-600">{tr('יוצר / סטודיו', 'Designer / Foundry')}</span>
                   <input
                     type="text"
                     value={metadata.designer}
@@ -240,7 +258,7 @@ export const StageExportFormats: React.FC<StageExportFormatsProps> = ({
                   />
                 </label>
                 <label className="block space-y-1">
-                  <span className="text-xs text-zinc-600">גרסה</span>
+                  <span className="text-xs text-zinc-600">{tr('גרסה', 'Version')}</span>
                   <input
                     type="text"
                     dir="ltr"
@@ -253,7 +271,7 @@ export const StageExportFormats: React.FC<StageExportFormatsProps> = ({
 
               <div className="grid grid-cols-2 gap-3">
                 <label className="block space-y-1">
-                  <span className="text-xs text-zinc-600">מזהה ספק (achVendID)</span>
+                  <span className="text-xs text-zinc-600">{tr('מזהה ספק (achVendID)', 'Vendor ID (achVendID)')}</span>
                   <input
                     type="text"
                     dir="ltr"
@@ -269,7 +287,7 @@ export const StageExportFormats: React.FC<StageExportFormatsProps> = ({
                   />
                 </label>
                 <label className="block space-y-1">
-                  <span className="text-xs text-zinc-600">רישיון</span>
+                  <span className="text-xs text-zinc-600">{tr('רישיון', 'License')}</span>
                   <input
                     type="text"
                     dir="ltr"
@@ -281,7 +299,7 @@ export const StageExportFormats: React.FC<StageExportFormatsProps> = ({
               </div>
 
               <label className="block space-y-1">
-                <span className="text-xs text-zinc-600">זכויות יוצרים (Copyright)</span>
+                <span className="text-xs text-zinc-600">{tr('זכויות יוצרים (Copyright)', 'Copyright')}</span>
                 <input
                   type="text"
                   dir="ltr"
@@ -292,7 +310,7 @@ export const StageExportFormats: React.FC<StageExportFormatsProps> = ({
               </label>
 
               <label className="block space-y-1">
-                <span className="text-xs text-zinc-600">כתובת רישיון</span>
+                <span className="text-xs text-zinc-600">{tr('כתובת רישיון', 'License URL')}</span>
                 <input
                   type="text"
                   dir="ltr"
@@ -356,7 +374,10 @@ export const StageExportFormats: React.FC<StageExportFormatsProps> = ({
               <div className="flex items-center gap-2 font-semibold text-sm">
                 <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
                 <span>
-                  שים לב לפני ייצוא: הפונט מכיל {coverage.presentCoreCount}/{coverage.expectedCoreCount} אותיות ({coverage.completionPercent}%)
+                  {tr(
+                    `שים לב לפני ייצוא: הפונט מכיל ${coverage.presentCoreCount}/${coverage.expectedCoreCount} אותיות (${coverage.completionPercent}%)`,
+                    `Before exporting: font contains ${coverage.presentCoreCount}/${coverage.expectedCoreCount} letters (${coverage.completionPercent}%)`
+                  )}
                 </span>
               </div>
               <div className="flex items-center gap-2 flex-wrap">
@@ -367,7 +388,7 @@ export const StageExportFormats: React.FC<StageExportFormatsProps> = ({
                     className="px-2.5 py-1 rounded-md bg-white border border-amber-300 hover:bg-amber-100 text-amber-950 font-medium flex items-center gap-1 whitespace-nowrap"
                   >
                     <ArrowRight className="w-3.5 h-3.5" />
-                    <span>חזור לטבלת אותיות</span>
+                    <span>{tr('חזור לטבלת אותיות', 'Back to Glyph Grid')}</span>
                   </button>
                 )}
                 {onAppendImage && (
@@ -377,14 +398,16 @@ export const StageExportFormats: React.FC<StageExportFormatsProps> = ({
                     className="px-2.5 py-1 rounded-md bg-amber-600 hover:bg-amber-700 text-white font-medium flex items-center gap-1 whitespace-nowrap"
                   >
                     <ImagePlus className="w-3.5 h-3.5" />
-                    <span>הוסף תמונה להשלמה</span>
+                    <span>{tr('הוסף תמונה להשלמה', 'Add image to complete')}</span>
                   </button>
                 )}
               </div>
             </div>
             {coverage.missingCore.length > 0 && (
               <div className="flex items-center gap-1.5 flex-wrap">
-                <span className="font-semibold">חסרות {coverage.missingCore.length} אותיות:</span>
+                <span className="font-semibold">
+                  {tr(`חסרות ${coverage.missingCore.length} אותיות:`, `Missing ${coverage.missingCore.length} letters:`)}
+                </span>
                 <div className="flex items-center gap-1 flex-wrap" dir={coverage.direction}>
                   {coverage.missingCore.map((ch) => (
                     <span
@@ -399,7 +422,7 @@ export const StageExportFormats: React.FC<StageExportFormatsProps> = ({
             )}
             {coverage.duplicateChars.length > 0 && (
               <div className="text-red-800 font-medium">
-                זוהו תווים כפולים ({coverage.duplicateChars.length}): {coverage.duplicateChars.join(' ')}
+                {tr('זוהו תווים כפולים', 'Duplicate characters detected')} ({coverage.duplicateChars.length}): {coverage.duplicateChars.join(' ')}
               </div>
             )}
           </div>
@@ -408,15 +431,17 @@ export const StageExportFormats: React.FC<StageExportFormatsProps> = ({
         <div className="bg-white border border-zinc-200 rounded-xl overflow-hidden">
           <div className="px-5 py-4 border-b border-zinc-200 flex flex-wrap items-center justify-between gap-4">
             <div>
-              <h2 className="text-base font-semibold text-zinc-900">הורדת קבצי הפונט</h2>
+              <h2 className="text-base font-semibold text-zinc-900">{tr('הורדת קבצי הפונט', 'Download Font Files')}</h2>
               {compiled ? (
                 <p className="text-xs text-zinc-500 tabular-nums mt-0.5">
-                  {compiled.familyName} ({compiled.styleName}) · {compiled.glyphCount} תווים ·{' '}
-                  {compiled.kernPairCount} זוגות קרנינג · UPM {metadata.unitsPerEm} ({metadata.ascender}/{metadata.descender})
+                  {compiled.familyName} ({compiled.styleName}) · {compiled.glyphCount} {tr('תווים', 'glyphs')} ·{' '}
+                  {compiled.kernPairCount} {tr('זוגות קרנינג', 'kern pairs')} · UPM {metadata.unitsPerEm} ({metadata.ascender}/{metadata.descender})
                 </p>
               ) : (
                 <p className="text-xs text-zinc-500 mt-0.5">
-                  {isCompiling ? 'מכין את קבצי הפונט להורדה...' : 'לחץ על "עדכן פונט" כדי לייצר קבצים.'}
+                  {isCompiling
+                    ? tr('מכין את קבצי הפונט להורדה...', 'Preparing font files...')
+                    : tr('לחץ על "עדכן פונט" כדי לייצר קבצים.', 'Click "Rebuild Font" to generate files.')}
                 </p>
               )}
             </div>
@@ -428,7 +453,7 @@ export const StageExportFormats: React.FC<StageExportFormatsProps> = ({
               className="px-4 py-2.5 text-sm font-semibold bg-[#2563EB] hover:bg-[#1D4ED8] text-white rounded-lg transition-colors flex items-center gap-2 disabled:opacity-50 whitespace-nowrap"
             >
               <Archive className="w-4 h-4" />
-              <span>{isZipping ? 'אורז חבילה...' : 'הורד את כל הפורמטים (ZIP)'}</span>
+              <span>{isZipping ? tr('אורז חבילה...', 'Packaging ZIP...') : tr('הורד את כל הפורמטים (ZIP)', 'Download All Formats (ZIP)')}</span>
             </button>
           </div>
 
@@ -436,9 +461,14 @@ export const StageExportFormats: React.FC<StageExportFormatsProps> = ({
             (g) => g.glyphMode === 'raster' || (!g.fontPathD && Boolean(g.rasterDataUrl))
           ) && (
             <div className="px-5 py-3 bg-blue-50/75 border-b border-blue-100 text-xs text-blue-950 leading-relaxed">
-              פונט זה נבנה ישירות מתמונות המקור (ללא וקטוריזציה) ומוטמע בטבלאות צבע ותמונה תקניות
-              (<span className="font-mono">OpenType SVG + CBLC/CBDT</span>). מומלץ להוריד{' '}
-              <span className="font-semibold">TTF</span>, <span className="font-semibold">OTF</span> או{' '}
+              {tr(
+                'פונט זה נבנה ישירות מתמונות המקור (ללא וקטוריזציה) ומוטמע בטבלאות צבע ותמונה תקניות ',
+                'This font is built directly from original images (no vectorization) and embedded using standard color/bitmap tables '
+              )}
+              (<span className="font-mono">OpenType SVG + CBLC/CBDT</span>).{' '}
+              {tr('מומלץ להוריד ', 'Recommended: ')}
+              <span className="font-semibold">TTF</span>, <span className="font-semibold">OTF</span>{' '}
+              {tr('או ', 'or ')}
               <span className="font-semibold">WOFF2</span>.
             </div>
           )}
@@ -458,7 +488,7 @@ export const StageExportFormats: React.FC<StageExportFormatsProps> = ({
                         {item.label}
                       </span>
                       <span className="text-sm font-semibold text-zinc-900">
-                        {item.title}
+                        {isEn ? item.titleEn : item.titleHe}
                       </span>
                       {asset && (
                         <span className="text-xs font-mono tabular-nums text-zinc-500" dir="ltr">
@@ -466,7 +496,7 @@ export const StageExportFormats: React.FC<StageExportFormatsProps> = ({
                         </span>
                       )}
                     </div>
-                    <p className="text-xs text-zinc-600">{item.desc}</p>
+                    <p className="text-xs text-zinc-600">{isEn ? item.descEn : item.descHe}</p>
                   </div>
 
                   <button
@@ -476,7 +506,7 @@ export const StageExportFormats: React.FC<StageExportFormatsProps> = ({
                     className="px-4 py-2 text-xs font-semibold border border-zinc-300 bg-white hover:bg-zinc-100 text-zinc-900 rounded-lg transition-colors flex items-center gap-1.5 shrink-0 disabled:opacity-40 whitespace-nowrap"
                   >
                     <Download className="w-3.5 h-3.5" />
-                    <span>הורד {item.label}</span>
+                    <span>{tr(`הורד ${item.label}`, `Download ${item.label}`)}</span>
                   </button>
                 </div>
               );
@@ -490,7 +520,7 @@ export const StageExportFormats: React.FC<StageExportFormatsProps> = ({
               onClick={() => setShowWebFormats((v) => !v)}
               className="w-full px-5 py-3 flex items-center justify-between text-xs font-medium text-zinc-700 hover:text-zinc-950 transition-colors"
             >
-              <span>פורמטים לאתרי אינטרנט וקוד (WOFF2, WOFF, SVG, EOT)</span>
+              <span>{tr('פורמטים לאתרי אינטרנט וקוד (WOFF2, WOFF, SVG, EOT)', 'Web & code formats (WOFF2, WOFF, SVG, EOT)')}</span>
               <ChevronDown
                 className={`w-4 h-4 text-zinc-500 transition-transform ${
                   showWebFormats ? 'rotate-180' : ''
@@ -513,7 +543,7 @@ export const StageExportFormats: React.FC<StageExportFormatsProps> = ({
                             {item.label}
                           </span>
                           <span className="text-xs font-semibold text-zinc-900" dir="ltr">
-                            {item.title}
+                            {isEn ? item.titleEn : item.titleHe}
                           </span>
                           {asset && (
                             <span className="text-xs font-mono tabular-nums text-zinc-500" dir="ltr">
@@ -521,7 +551,7 @@ export const StageExportFormats: React.FC<StageExportFormatsProps> = ({
                             </span>
                           )}
                         </div>
-                        <p className="text-xs text-zinc-600">{item.desc}</p>
+                        <p className="text-xs text-zinc-600">{isEn ? item.descEn : item.descHe}</p>
                       </div>
 
                       <button
@@ -531,7 +561,7 @@ export const StageExportFormats: React.FC<StageExportFormatsProps> = ({
                         className="px-3.5 py-1.5 text-xs font-medium border border-zinc-300 bg-white hover:bg-zinc-100 text-zinc-800 rounded-lg transition-colors flex items-center gap-1.5 shrink-0 disabled:opacity-40 whitespace-nowrap"
                       >
                         <Download className="w-3.5 h-3.5" />
-                        <span>הורד {item.label}</span>
+                        <span>{tr(`הורד ${item.label}`, `Download ${item.label}`)}</span>
                       </button>
                     </div>
                   );
@@ -549,13 +579,13 @@ export const StageExportFormats: React.FC<StageExportFormatsProps> = ({
                 <ShieldCheck className="w-4 h-4 text-[#2563EB] shrink-0" />
                 <div>
                   <h3 className="text-sm font-semibold text-zinc-900">
-                    בדיקת תקינות הפונט (OpenType)
+                    {tr('בדיקת תקינות הפונט (OpenType)', 'OpenType Font Validation')}
                   </h3>
                   <p className="text-xs text-zinc-500 tabular-nums">
-                    עברית: {compiled.qaReport.hebrewBasePresent}/{compiled.qaReport.hebrewBaseTotal} אותיות ·{' '}
-                    {compiled.qaReport.hebrewSofiotPresent}/{compiled.qaReport.hebrewSofiotTotal} סופיות
+                    {tr('עברית:', 'Hebrew:')} {compiled.qaReport.hebrewBasePresent}/{compiled.qaReport.hebrewBaseTotal} {tr('אותיות', 'letters')} ·{' '}
+                    {compiled.qaReport.hebrewSofiotPresent}/{compiled.qaReport.hebrewSofiotTotal} {tr('סופיות', 'final forms')}
                     {compiled.qaReport.missingHebrewChars.length > 0
-                      ? ` · חסרות: ${compiled.qaReport.missingHebrewChars.join(' ')}`
+                      ? ` · ${tr('חסרות:', 'Missing:')} ${compiled.qaReport.missingHebrewChars.join(' ')}`
                       : ''}
                   </p>
                 </div>
@@ -564,21 +594,21 @@ export const StageExportFormats: React.FC<StageExportFormatsProps> = ({
               <div className="flex items-center gap-4 text-xs tabular-nums">
                 <div className="flex items-center gap-2 text-zinc-700 font-mono">
                   <span className="font-semibold text-zinc-950">
-                    תקן {compiled.qaReport.score}%
+                    {tr('תקן', 'Score')} {compiled.qaReport.score}%
                   </span>
                   <span aria-hidden="true">·</span>
-                  <span className="text-emerald-700">{compiled.qaReport.passedCount} תקין</span>
+                  <span className="text-emerald-700">{compiled.qaReport.passedCount} {tr('תקין', 'pass')}</span>
                   {compiled.qaReport.warnCount > 0 && (
                     <>
                       <span aria-hidden="true">·</span>
-                      <span className="text-amber-700">{compiled.qaReport.warnCount} אזהרות</span>
+                      <span className="text-amber-700">{compiled.qaReport.warnCount} {tr('אזהרות', 'warn')}</span>
                     </>
                   )}
                   {compiled.qaReport.failCount > 0 && (
                     <>
                       <span aria-hidden="true">·</span>
                       <span className="text-red-700 font-semibold">
-                        {compiled.qaReport.failCount} כשלים
+                        {compiled.qaReport.failCount} {tr('כשלים', 'fail')}
                       </span>
                     </>
                   )}
@@ -589,7 +619,7 @@ export const StageExportFormats: React.FC<StageExportFormatsProps> = ({
                   onClick={() => setShowQaDetails((v) => !v)}
                   className="text-xs font-medium text-[#2563EB] hover:underline flex items-center gap-1 whitespace-nowrap"
                 >
-                  <span>{showQaDetails ? 'הסתר פירוט' : 'הצג פירוט'}</span>
+                  <span>{showQaDetails ? tr('הסתר פירוט', 'Hide details') : tr('הצג פירוט', 'Show details')}</span>
                   <ChevronDown
                     className={`w-3.5 h-3.5 transition-transform ${
                       showQaDetails ? 'rotate-180' : ''
@@ -627,7 +657,11 @@ export const StageExportFormats: React.FC<StageExportFormatsProps> = ({
                             : 'text-red-700'
                         }`}
                       >
-                        {chk.status === 'pass' ? 'תקין' : chk.status === 'warn' ? 'אזהרה' : 'כשל'}
+                        {chk.status === 'pass'
+                          ? tr('תקין', 'Pass')
+                          : chk.status === 'warn'
+                          ? tr('אזהרה', 'Warn')
+                          : tr('כשל', 'Fail')}
                       </span>
                     </div>
                   </div>
@@ -641,14 +675,14 @@ export const StageExportFormats: React.FC<StageExportFormatsProps> = ({
         {compiled && showWebFormats && (
           <div className="bg-white border border-zinc-200 rounded-xl overflow-hidden">
             <div className="px-5 py-3 border-b border-zinc-200 flex items-center justify-between">
-              <span className="text-xs font-semibold text-zinc-800">קוד הטמעה לאתר (@font-face CSS)</span>
+              <span className="text-xs font-semibold text-zinc-800">{tr('קוד הטמעה לאתר (@font-face CSS)', 'Web embed snippet (@font-face CSS)')}</span>
               <button
                 type="button"
                 onClick={handleCopyCss}
                 className="px-2.5 py-1 text-xs font-medium text-zinc-700 hover:text-zinc-900 border border-zinc-200 rounded-md flex items-center gap-1"
               >
                 {copiedCss ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
-                <span>{copiedCss ? 'הועתק' : 'העתק CSS'}</span>
+                <span>{copiedCss ? tr('הועתק', 'Copied') : tr('העתק CSS', 'Copy CSS')}</span>
               </button>
             </div>
             <pre

@@ -14,6 +14,7 @@ import {
   HardDriveDownload,
   FileUp,
 } from 'lucide-react';
+import { useI18n } from '../lib/i18n';
 import type { SavedProjectSummary } from '../lib/projectStorage';
 
 interface ProjectsModalProps {
@@ -42,9 +43,9 @@ interface ProjectsModalProps {
   currentLocalFileName?: string | null;
 }
 
-function formatHebrewDate(ms: number): string {
+function formatLocalizedDate(ms: number, isEn: boolean): string {
   try {
-    return new Intl.DateTimeFormat('he-IL', {
+    return new Intl.DateTimeFormat(isEn ? 'en-US' : 'he-IL', {
       day: '2-digit',
       month: '2-digit',
       year: 'numeric',
@@ -81,25 +82,28 @@ export const ProjectsModal: React.FC<ProjectsModalProps> = ({
   onOpenLocalFile,
   currentLocalFileName,
 }) => {
-  const [saveName, setSaveName] = useState(currentProjectName || 'פרויקט פונט חדש');
+  const { tr, isEn, dir } = useI18n();
+  const [saveName, setSaveName] = useState(
+    currentProjectName || tr('פרויקט פונט חדש', 'New Font Project')
+  );
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState('');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
   useEffect(() => {
     if (isOpen) {
-      setSaveName(currentProjectName || 'פרויקט פונט חדש');
+      setSaveName(currentProjectName || tr('פרויקט פונט חדש', 'New Font Project'));
       setRenamingId(null);
       setConfirmDeleteId(null);
     }
-  }, [isOpen, currentProjectName]);
+  }, [isOpen, currentProjectName, tr]);
 
   if (!isOpen) return null;
 
   return (
     <div
       className="fixed inset-0 z-50 bg-zinc-950/60 backdrop-blur-[2px] flex items-center justify-center p-4"
-      dir="rtl"
+      dir={dir}
       onClick={onClose}
     >
       <div
@@ -111,9 +115,14 @@ export const ProjectsModal: React.FC<ProjectsModalProps> = ({
           <div className="flex items-center gap-2.5">
             <FolderOpen className="w-5 h-5 text-[#2563EB]" />
             <div>
-              <h2 className="text-base font-semibold text-zinc-950">פרויקטים שמורים</h2>
+              <h2 className="text-base font-semibold text-zinc-950">
+                {tr('פרויקטים שמורים', 'Saved Projects')}
+              </h2>
               <p className="text-xs text-zinc-500">
-                שמירה וטעינה של פונטים, קווי מתאר, עובי, גדלים וקרנינג בענן
+                {tr(
+                  'שמירה וטעינה של פונטים, קווי מתאר, עובי, גדלים וקרנינג בענן',
+                  'Save and restore fonts, outlines, weights, scales, and kerning locally or in the cloud'
+                )}
               </p>
             </div>
           </div>
@@ -122,7 +131,7 @@ export const ProjectsModal: React.FC<ProjectsModalProps> = ({
             type="button"
             onClick={onClose}
             className="p-2 text-zinc-500 hover:text-zinc-900 hover:bg-zinc-100 rounded-lg transition-colors"
-            aria-label="סגור"
+            aria-label={tr('סגור', 'Close')}
           >
             <X className="w-4 h-4" />
           </button>
@@ -132,11 +141,16 @@ export const ProjectsModal: React.FC<ProjectsModalProps> = ({
           {/* Local .glyphcraft Computer File Card */}
           <div className="bg-white border border-zinc-200 rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
             <div className="space-y-0.5 min-w-0">
-              <div className="text-sm font-semibold text-zinc-900">קובץ פרויקט במחשב (.glyphcraft)</div>
+              <div className="text-sm font-semibold text-zinc-900">
+                {tr('קובץ פרויקט במחשב (.glyphcraft)', 'Local project file (.glyphcraft)')}
+              </div>
               <div className="text-xs text-zinc-500">
                 {currentLocalFileName
-                  ? `קובץ פעיל: ${currentLocalFileName}`
-                  : 'שמור את כל הפונט, הגליפים, התמונות והקרנינג בקובץ ייעודי של GlyphCraft לפתיחה מיידית בעתיד.'}
+                  ? tr(`קובץ פעיל: ${currentLocalFileName}`, `Active file: ${currentLocalFileName}`)
+                  : tr(
+                      'שמור את כל הפונט, הגליפים, התמונות והקרנינג בקובץ ייעודי של GlyphCraft לפתיחה מיידית בעתיד.',
+                      'Save the entire font, glyphs, images, and kerning as a dedicated GlyphCraft file for instant reopening later.'
+                    )}
               </div>
             </div>
             <div className="flex items-center gap-2 shrink-0">
@@ -146,7 +160,7 @@ export const ProjectsModal: React.FC<ProjectsModalProps> = ({
                 className="px-3.5 py-2 text-xs font-medium border border-zinc-300 bg-white hover:bg-zinc-100 text-zinc-800 rounded-lg transition-colors flex items-center gap-1.5 whitespace-nowrap"
               >
                 <FileUp className="w-3.5 h-3.5" />
-                <span>פתח קובץ .glyphcraft</span>
+                <span>{tr('פתח קובץ .glyphcraft', 'Open .glyphcraft')}</span>
               </button>
               <button
                 type="button"
@@ -155,7 +169,7 @@ export const ProjectsModal: React.FC<ProjectsModalProps> = ({
                 className="px-3.5 py-2 text-xs font-semibold bg-[#2563EB] hover:bg-[#1D4ED8] text-white rounded-lg transition-colors flex items-center gap-1.5 disabled:opacity-40 whitespace-nowrap"
               >
                 <HardDriveDownload className="w-3.5 h-3.5" />
-                <span>שמור למחשב (.glyphcraft)</span>
+                <span>{tr('שמור למחשב (.glyphcraft)', 'Save .glyphcraft')}</span>
               </button>
             </div>
           </div>
@@ -163,7 +177,7 @@ export const ProjectsModal: React.FC<ProjectsModalProps> = ({
           {/* Auth Account Row */}
           <div className="bg-zinc-50 border border-zinc-200 rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
             {!authReady ? (
-              <span className="text-xs text-zinc-500">טוען פרטי חשבון...</span>
+              <span className="text-xs text-zinc-500">{tr('טוען פרטי חשבון...', 'Loading account...')}</span>
             ) : user ? (
               <>
                 <div className="space-y-0.5">
@@ -184,7 +198,7 @@ export const ProjectsModal: React.FC<ProjectsModalProps> = ({
                     className="px-3 py-1.5 text-xs font-medium border border-zinc-300 bg-white hover:bg-zinc-100 text-zinc-700 rounded-lg transition-colors flex items-center gap-1.5 disabled:opacity-50"
                   >
                     <RefreshCw className={`w-3.5 h-3.5 ${isLoadingList ? 'animate-spin' : ''}`} />
-                    <span>רענן</span>
+                    <span>{tr('רענן', 'Refresh')}</span>
                   </button>
                   <button
                     type="button"
@@ -192,14 +206,17 @@ export const ProjectsModal: React.FC<ProjectsModalProps> = ({
                     className="px-3 py-1.5 text-xs font-medium border border-zinc-300 bg-white hover:bg-zinc-100 text-zinc-700 rounded-lg transition-colors flex items-center gap-1.5"
                   >
                     <LogOut className="w-3.5 h-3.5" />
-                    <span>התנתק</span>
+                    <span>{tr('התנתק', 'Sign out')}</span>
                   </button>
                 </div>
               </>
             ) : (
               <div className="w-full flex flex-wrap items-center justify-between gap-3">
                 <div className="text-xs text-zinc-600 leading-relaxed">
-                  התחבר עם חשבון Google כדי לשמור פרויקטים לענן ולפתוח אותם מכל מכשיר.
+                  {tr(
+                    'התחבר עם חשבון Google כדי לשמור פרויקטים לענן ולפתוח אותם מכל מכשיר.',
+                    'Sign in with Google to save projects to the cloud and access them on any device.'
+                  )}
                 </div>
                 <button
                   type="button"
@@ -207,7 +224,7 @@ export const ProjectsModal: React.FC<ProjectsModalProps> = ({
                   className="px-4 py-2 text-xs font-semibold bg-[#09090B] hover:bg-zinc-800 text-white rounded-lg transition-colors flex items-center gap-2 shrink-0"
                 >
                   <LogIn className="w-3.5 h-3.5" />
-                  <span>התחבר עם Google</span>
+                  <span>{tr('התחבר עם Google', 'Sign in with Google')}</span>
                 </button>
               </div>
             )}
@@ -229,10 +246,12 @@ export const ProjectsModal: React.FC<ProjectsModalProps> = ({
           {user && (
             <div className="bg-white border border-zinc-200 rounded-xl p-4 space-y-3">
               <div className="flex items-center justify-between gap-2">
-                <h3 className="text-sm font-semibold text-zinc-900">שמירת הפרויקט הנוכחי</h3>
+                <h3 className="text-sm font-semibold text-zinc-900">
+                  {tr('שמירת הפרויקט הנוכחי', 'Save Current Project')}
+                </h3>
                 {!hasActiveGlyphs && (
                   <span className="text-[11px] text-zinc-500">
-                    העלה תמונה או טען דוגמה כדי לשמור גליפים
+                    {tr('העלה תמונה או טען דוגמה כדי לשמור גליפים', 'Upload an image or load a sample to save glyphs')}
                   </span>
                 )}
               </div>
@@ -248,7 +267,7 @@ export const ProjectsModal: React.FC<ProjectsModalProps> = ({
                     }
                   }}
                   maxLength={120}
-                  placeholder="שם הפרויקט..."
+                  placeholder={tr('שם הפרויקט...', 'Project name...')}
                   className="flex-1 min-w-[200px] px-3 py-2 text-sm border border-zinc-200 rounded-lg focus:outline-none focus:border-[#2563EB]"
                 />
                 {currentProjectId && (
@@ -259,7 +278,7 @@ export const ProjectsModal: React.FC<ProjectsModalProps> = ({
                     className="px-4 py-2 text-xs font-semibold bg-[#2563EB] hover:bg-[#1D4ED8] text-white rounded-lg transition-colors flex items-center gap-1.5 disabled:opacity-40 whitespace-nowrap"
                   >
                     <Save className="w-3.5 h-3.5" />
-                    <span>{isSaving ? 'שומר...' : 'עדכן פרויקט קיים'}</span>
+                    <span>{isSaving ? tr('שומר...', 'Saving...') : tr('עדכן פרויקט קיים', 'Update Existing')}</span>
                   </button>
                 )}
                 <button
@@ -269,7 +288,7 @@ export const ProjectsModal: React.FC<ProjectsModalProps> = ({
                   className="px-4 py-2 text-xs font-semibold bg-[#09090B] hover:bg-zinc-800 text-white rounded-lg transition-colors flex items-center gap-1.5 disabled:opacity-40 whitespace-nowrap"
                 >
                   <Plus className="w-3.5 h-3.5" />
-                  <span>{isSaving ? 'שומר...' : 'שמור כפרויקט חדש'}</span>
+                  <span>{isSaving ? tr('שומר...', 'Saving...') : tr('שמור כפרויקט חדש', 'Save as New')}</span>
                 </button>
               </div>
             </div>
@@ -279,16 +298,19 @@ export const ProjectsModal: React.FC<ProjectsModalProps> = ({
           {user && (
             <div className="space-y-3">
               <h3 className="text-sm font-semibold text-zinc-900 tabular-nums">
-                הספרייה שלך ({projects.length})
+                {tr(`הספרייה שלך (${projects.length})`, `Your library (${projects.length})`)}
               </h3>
 
               {isLoadingList ? (
                 <div className="border border-zinc-200 rounded-xl p-8 text-center text-xs text-zinc-500">
-                  טוען פרויקטים שמורים...
+                  {tr('טוען פרויקטים שמורים...', 'Loading saved projects...')}
                 </div>
               ) : projects.length === 0 ? (
                 <div className="border border-dashed border-zinc-300 rounded-xl p-8 text-center text-xs text-zinc-500">
-                  עדיין לא שמרת פרויקטים בענן. ערוך פונט ולחץ על &quot;שמור כפרויקט חדש&quot;.
+                  {tr(
+                    'עדיין לא שמרת פרויקטים בענן. ערוך פונט ולחץ על "שמור כפרויקט חדש".',
+                    'No cloud projects saved yet. Edit a font and click "Save as New".'
+                  )}
                 </div>
               ) : (
                 <div className="divide-y divide-zinc-200 border border-zinc-200 rounded-xl overflow-hidden bg-white">
@@ -337,7 +359,7 @@ export const ProjectsModal: React.FC<ProjectsModalProps> = ({
                                   setRenamingId(null);
                                 }}
                                 className="p-1.5 bg-[#2563EB] text-white rounded-md hover:bg-[#1D4ED8]"
-                                title="שמור שם"
+                                title={tr('שמור שם', 'Save name')}
                               >
                                 <Check className="w-3.5 h-3.5" />
                               </button>
@@ -345,7 +367,7 @@ export const ProjectsModal: React.FC<ProjectsModalProps> = ({
                                 type="button"
                                 onClick={() => setRenamingId(null)}
                                 className="p-1.5 border border-zinc-200 text-zinc-600 rounded-md hover:bg-zinc-100"
-                                title="ביטול"
+                                title={tr('ביטול', 'Cancel')}
                               >
                                 <X className="w-3.5 h-3.5" />
                               </button>
@@ -363,17 +385,17 @@ export const ProjectsModal: React.FC<ProjectsModalProps> = ({
                               </span>
                               {isCurrent && (
                                 <span className="text-[11px] font-medium text-[#2563EB]">
-                                  (פתוח כעת)
+                                  {tr('(פתוח כעת)', '(Active)')}
                                 </span>
                               )}
                             </div>
                           )}
 
                           <div className="flex flex-wrap items-center gap-3 text-xs text-zinc-500 font-mono tabular-nums">
-                            <span>{proj.glyphCount} גליפים</span>
-                            <span>{proj.kernPairCount} זוגות קרנינג</span>
+                            <span>{proj.glyphCount} {tr('גליפים', 'glyphs')}</span>
+                            <span>{proj.kernPairCount} {tr('זוגות קרנינג', 'kern pairs')}</span>
                             <span>{proj.direction === 'rtl' ? 'RTL' : 'LTR'}</span>
-                            <span>עודכן: {formatHebrewDate(proj.updatedAtMs)}</span>
+                            <span>{tr('עודכן:', 'Updated:')} {formatLocalizedDate(proj.updatedAtMs, isEn)}</span>
                           </div>
 
                           {proj.previewText && (
@@ -397,14 +419,14 @@ export const ProjectsModal: React.FC<ProjectsModalProps> = ({
                                 }}
                                 className="px-3 py-1.5 text-xs font-medium bg-red-600 hover:bg-red-700 text-white rounded-lg transition-colors"
                               >
-                                אשר מחיקה
+                                {tr('אשר מחיקה', 'Confirm Delete')}
                               </button>
                               <button
                                 type="button"
                                 onClick={() => setConfirmDeleteId(null)}
                                 className="px-2.5 py-1.5 text-xs border border-zinc-200 text-zinc-600 rounded-lg hover:bg-zinc-100"
                               >
-                                ביטול
+                                {tr('ביטול', 'Cancel')}
                               </button>
                             </>
                           ) : (
@@ -415,7 +437,7 @@ export const ProjectsModal: React.FC<ProjectsModalProps> = ({
                                 onClick={() => void onLoadProject(proj.id)}
                                 className="px-3.5 py-1.5 text-xs font-medium bg-[#09090B] hover:bg-zinc-800 text-white rounded-lg transition-colors disabled:opacity-40 whitespace-nowrap"
                               >
-                                {isLoadingThis ? 'טוען...' : 'טען פרויקט'}
+                                {isLoadingThis ? tr('טוען...', 'Loading...') : tr('טען פרויקט', 'Open')}
                               </button>
                               <button
                                 type="button"
@@ -424,7 +446,7 @@ export const ProjectsModal: React.FC<ProjectsModalProps> = ({
                                   setRenameDraft(proj.name);
                                 }}
                                 className="p-1.5 border border-zinc-200 text-zinc-600 hover:text-zinc-900 hover:bg-zinc-100 rounded-lg transition-colors"
-                                title="שנה שם"
+                                title={tr('שנה שם', 'Rename')}
                               >
                                 <Pencil className="w-3.5 h-3.5" />
                               </button>
@@ -432,7 +454,7 @@ export const ProjectsModal: React.FC<ProjectsModalProps> = ({
                                 type="button"
                                 onClick={() => setConfirmDeleteId(proj.id)}
                                 className="p-1.5 border border-zinc-200 text-zinc-600 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
-                                title="מחק פרויקט"
+                                title={tr('מחק פרויקט', 'Delete project')}
                               >
                                 <Trash2 className="w-3.5 h-3.5" />
                               </button>

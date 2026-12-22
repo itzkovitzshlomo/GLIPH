@@ -6,6 +6,7 @@ import {
   Download,
   Eye,
   FolderOpen,
+  Globe,
   Image as ImageIcon,
   Layers,
   LogIn,
@@ -21,6 +22,7 @@ import {
   Upload,
   X,
 } from 'lucide-react';
+import { useI18n } from './lib/i18n';
 import { auth, googleProvider } from './firebase';
 import {
   deleteProjectFromCloud,
@@ -255,6 +257,7 @@ function buildRasterGlyphFromBox(params: {
 }
 
 export default function App() {
+  const { isEn, toggleLang, tr } = useI18n();
   const [activeTab, setActiveTab] = useState<StudioTab>('upload');
   const [sourceDataUrl, setSourceDataUrl] = useState<string | null>(null);
   const [untouchedSourceDataUrl, setUntouchedSourceDataUrl] = useState<string | null>(null);
@@ -291,7 +294,11 @@ export default function App() {
   const [user, setUser] = useState<User | null>(null);
   const [savedProjects, setSavedProjects] = useState<SavedProjectSummary[]>([]);
   const [currentProjectId, setCurrentProjectId] = useState<string | null>(null);
-  const [currentProjectName, setCurrentProjectName] = useState<string>('פרויקט פונט חדש');
+  const [currentProjectName, setCurrentProjectName] = useState<string>(() =>
+    typeof window !== 'undefined' && window.localStorage.getItem('glyphcraft_ui_lang') === 'en'
+      ? 'New Font Project'
+      : 'פרויקט פונט חדש'
+  );
   const [currentLocalFilePath, setCurrentLocalFilePath] = useState<string | null>(null);
   const [currentLocalFileName, setCurrentLocalFileName] = useState<string | null>(null);
   const [isProjectsModalOpen, setIsProjectsModalOpen] = useState(false);
@@ -535,7 +542,12 @@ export default function App() {
 
       if (!procRaster) {
         if (!options?.silent) {
-          setAiMessage(`זוהו והותאמו ${localMap.size} תווים לפי צורת האות.`);
+          setAiMessage(
+            tr(
+              `זוהו והותאמו ${localMap.size} תווים לפי צורת האות.`,
+              `Matched ${localMap.size} characters locally by glyph shape.`
+            )
+          );
         }
         return;
       }
@@ -600,12 +612,22 @@ export default function App() {
           });
           setCompiled(null);
           if (!options?.silent) {
-            setAiMessage(`זוהו והוקצו ${aiMap.size} תווים באופן אוטומטי.`);
+            setAiMessage(
+              tr(
+                `זוהו והוקצו ${aiMap.size} תווים באופן אוטומטי.`,
+                `Automatically recognized and assigned ${aiMap.size} characters.`
+              )
+            );
           }
         }
       } catch {
         if (!options?.silent && recognizeSeqRef.current === seq) {
-          setAiMessage(`זוהו והוקצו ${localMap.size} תווים אוטומטית לפי צורה.`);
+          setAiMessage(
+            tr(
+              `זוהו והוקצו ${localMap.size} תווים אוטומטית לפי צורה.`,
+              `Assigned ${localMap.size} characters automatically by shape.`
+            )
+          );
         }
       } finally {
         if (!options?.silent && recognizeSeqRef.current === seq) {
@@ -774,7 +796,9 @@ export default function App() {
           void runSmartAutoRecognition(builtGlyphs, proc, dir, { silent: false });
         }
       } catch (err) {
-        setProcessError(err instanceof Error ? err.message : 'שגיאה בעיבוד התמונה');
+        setProcessError(
+          err instanceof Error ? err.message : tr('שגיאה בעיבוד התמונה', 'Error processing image')
+        );
       } finally {
         setIsProcessing(false);
       }
@@ -801,7 +825,11 @@ export default function App() {
       const list = await listUserProjects();
       setSavedProjects(list);
     } catch (err) {
-      setProjectError(err instanceof Error ? err.message : 'שגיאה בטעינת רשימת הפרויקטים');
+      setProjectError(
+        err instanceof Error
+          ? err.message
+          : tr('שגיאה בטעינת רשימת הפרויקטים', 'Failed to load project list')
+      );
     } finally {
       setIsLoadingProjects(false);
     }
@@ -828,7 +856,9 @@ export default function App() {
     try {
       await signInWithPopup(auth, googleProvider);
     } catch (err) {
-      setProjectError(err instanceof Error ? err.message : 'ההתחברות עם Google נכשלה');
+      setProjectError(
+        err instanceof Error ? err.message : tr('ההתחברות עם Google נכשלה', 'Google sign-in failed')
+      );
     }
   };
 
@@ -840,7 +870,9 @@ export default function App() {
       setCurrentProjectId(null);
       setSavedProjects([]);
     } catch (err) {
-      setProjectError(err instanceof Error ? err.message : 'שגיאה בהתנתקות');
+      setProjectError(
+        err instanceof Error ? err.message : tr('שגיאה בהתנתקות', 'Sign-out failed')
+      );
     }
   };
 
@@ -850,7 +882,9 @@ export default function App() {
       if (!auth.currentUser) return;
     }
     if (glyphs.length === 0) {
-      setProjectError('יש ליצור או לטעון גליפים לפני שמירת הפרויקט.');
+      setProjectError(
+        tr('יש ליצור או לטעון גליפים לפני שמירת הפרויקט.', 'Create or load glyphs before saving the project.')
+      );
       setIsProjectsModalOpen(true);
       return;
     }
@@ -859,7 +893,7 @@ export default function App() {
     setProjectNotice(null);
     try {
       const resolvedName =
-        (nameInput ?? currentProjectName).trim() || metadata.familyName || 'פרויקט פונט';
+        (nameInput ?? currentProjectName).trim() || metadata.familyName || tr('פרויקט פונט', 'Font Project');
       const savedId = await saveProjectToCloud({
         existingProjectId: saveAsNew ? null : currentProjectId,
         name: resolvedName,
@@ -875,10 +909,12 @@ export default function App() {
       });
       setCurrentProjectId(savedId);
       setCurrentProjectName(resolvedName);
-      setProjectNotice('הפרויקט נשמר בהצלחה בענן.');
+      setProjectNotice(tr('הפרויקט נשמר בהצלחה בענן.', 'Project saved to cloud.'));
       await refreshSavedProjects();
     } catch (err) {
-      setProjectError(err instanceof Error ? err.message : 'שגיאה בשמירת הפרויקט');
+      setProjectError(
+        err instanceof Error ? err.message : tr('שגיאה בשמירת הפרויקט', 'Failed to save project')
+      );
     } finally {
       setIsSavingProject(false);
     }
@@ -933,7 +969,9 @@ export default function App() {
       setUntouchedSourceDataUrl(loaded.sourceDataUrl);
       setSourceDataUrl(loaded.sourceDataUrl);
       setIsProjectsModalOpen(false);
-      setProjectNotice(`הפרויקט "${loaded.name}" נטען בהצלחה.`);
+      setProjectNotice(
+        tr(`הפרויקט "${loaded.name}" נטען בהצלחה.`, `Loaded project "${loaded.name}".`)
+      );
       if (loaded.glyphs.length > 0) {
         setActiveTab('glyphs');
       }
@@ -952,7 +990,9 @@ export default function App() {
         setProcessed(null);
       }
     } catch (err) {
-      setProjectError(err instanceof Error ? err.message : 'שגיאה בטעינת הפרויקט');
+      setProjectError(
+        err instanceof Error ? err.message : tr('שגיאה בטעינת הפרויקט', 'Failed to load project')
+      );
     } finally {
       setLoadingProjectId(null);
     }
@@ -1009,7 +1049,9 @@ export default function App() {
       setUntouchedSourceDataUrl(loaded.untouchedSourceDataUrl ?? loaded.sourceDataUrl);
       setSourceDataUrl(loaded.sourceDataUrl);
       setIsProjectsModalOpen(false);
-      setProjectNotice(`הפרויקט "${loaded.name}" נפתח בהצלחה.`);
+      setProjectNotice(
+        tr(`הפרויקט "${loaded.name}" נפתח בהצלחה.`, `Opened project "${loaded.name}".`)
+      );
       if (loaded.glyphs.length > 0) {
         setActiveTab('glyphs');
       } else {
@@ -1036,7 +1078,12 @@ export default function App() {
 
   const handleSaveLocalProjectFile = async () => {
     if (glyphs.length === 0 && !sourceDataUrl) {
-      setProjectError('יש להעלות תמונה או ליצור אותיות לפני שמירת קובץ פרויקט.');
+      setProjectError(
+        tr(
+          'יש להעלות תמונה או ליצור אותיות לפני שמירת קובץ פרויקט.',
+          'Upload an image or create glyphs before saving a project file.'
+        )
+      );
       return;
     }
     setProjectError(null);
@@ -1064,9 +1111,15 @@ export default function App() {
       if (res.canceled) return;
       if (res.filePath) setCurrentLocalFilePath(res.filePath);
       setCurrentLocalFileName(res.fileName);
-      setProjectNotice(`קובץ הפרויקט "${res.fileName}" נשמר במחשב.`);
+      setProjectNotice(
+        tr(`קובץ הפרויקט "${res.fileName}" נשמר במחשב.`, `Saved project file "${res.fileName}".`)
+      );
     } catch (err) {
-      setProjectError(err instanceof Error ? err.message : 'שגיאה בשמירת קובץ הפרויקט למחשב');
+      setProjectError(
+        err instanceof Error
+          ? err.message
+          : tr('שגיאה בשמירת קובץ הפרויקט למחשב', 'Failed to save project file')
+      );
     }
   };
 
@@ -1080,7 +1133,11 @@ export default function App() {
         if (res.canceled || !res.project) return;
         await applyLoadedGlyphCraftFile(res.project, res.filePath);
       } catch (err) {
-        setProjectError(err instanceof Error ? err.message : 'שגיאה בפתיחת קובץ הפרויקט');
+        setProjectError(
+          err instanceof Error
+            ? err.message
+            : tr('שגיאה בפתיחת קובץ הפרויקט', 'Failed to open project file')
+        );
       }
       return;
     }
@@ -1094,7 +1151,11 @@ export default function App() {
       const parsed = await readProjectFromBrowserFile(file);
       await applyLoadedGlyphCraftFile(parsed, file.name);
     } catch (err) {
-      setProjectError(err instanceof Error ? err.message : 'קובץ הפרויקט שנבחר אינו תקין');
+      setProjectError(
+        err instanceof Error
+          ? err.message
+          : tr('קובץ הפרויקט שנבחר אינו תקין', 'Selected project file is invalid')
+      );
     }
   };
 
@@ -1112,7 +1173,11 @@ export default function App() {
             const parsed = parseGlyphCraftProjectJson(res.content);
             void applyLoadedGlyphCraftFile(parsed, res.filePath);
           } catch (err) {
-            setProjectError(err instanceof Error ? err.message : 'שגיאה בפתיחת קובץ הפרויקט');
+            setProjectError(
+              err instanceof Error
+                ? err.message
+                : tr('שגיאה בפתיחת קובץ הפרויקט', 'Failed to open project file')
+            );
           }
         })
         .catch(() => undefined);
@@ -1125,7 +1190,11 @@ export default function App() {
           const parsed = parseGlyphCraftProjectJson(res.content);
           void applyLoadedGlyphCraftFile(parsed, res.filePath);
         } catch (err) {
-          setProjectError(err instanceof Error ? err.message : 'שגיאה בפתיחת קובץ הפרויקט');
+          setProjectError(
+            err instanceof Error
+              ? err.message
+              : tr('שגיאה בפתיחת קובץ הפרויקט', 'Failed to open project file')
+          );
         }
       });
       return () => {
@@ -1137,7 +1206,7 @@ export default function App() {
     return () => {
       active = false;
     };
-  }, [applyLoadedGlyphCraftFile]);
+  }, [applyLoadedGlyphCraftFile, tr]);
 
   const handleRenameCloudProject = async (projectId: string, nextName: string) => {
     setProjectError(null);
@@ -1148,7 +1217,9 @@ export default function App() {
       }
       await refreshSavedProjects();
     } catch (err) {
-      setProjectError(err instanceof Error ? err.message : 'שגיאה בשינוי שם הפרויקט');
+      setProjectError(
+        err instanceof Error ? err.message : tr('שגיאה בשינוי שם הפרויקט', 'Failed to rename project')
+      );
     }
   };
 
@@ -1159,10 +1230,12 @@ export default function App() {
       if (projectId === currentProjectId) {
         setCurrentProjectId(null);
       }
-      setProjectNotice('הפרויקט נמחק.');
+      setProjectNotice(tr('הפרויקט נמחק.', 'Project deleted.'));
       await refreshSavedProjects();
     } catch (err) {
-      setProjectError(err instanceof Error ? err.message : 'שגיאה במחיקת הפרויקט');
+      setProjectError(
+        err instanceof Error ? err.message : tr('שגיאה במחיקת הפרויקט', 'Failed to delete project')
+      );
     }
   };
 
@@ -1306,7 +1379,7 @@ export default function App() {
         setCurrentProjectId(null);
         setCurrentLocalFilePath(null);
         setCurrentLocalFileName(null);
-        setCurrentProjectName(file.name.replace(/\.[^.]+$/, '') || 'פרויקט פונט חדש');
+        setCurrentProjectName(file.name.replace(/\.[^.]+$/, '') || tr('פרויקט פונט חדש', 'New Font Project'));
         setProjectNotice(null);
         setAiMessage(null);
         setEditingGlyphId(null);
@@ -1345,7 +1418,12 @@ export default function App() {
         });
 
         if (segments.length === 0) {
-          setProcessError('לא זוהו תווים בתמונה הנוספת. נסה להגביר ניגודיות או להקטין רעש.');
+          setProcessError(
+            tr(
+              'לא זוהו תווים בתמונה הנוספת. נסה להגביר ניגודיות או להקטין רעש.',
+              'No characters were detected in the additional image. Try increasing contrast or reducing noise.'
+            )
+          );
           return;
         }
 
@@ -1460,12 +1538,17 @@ export default function App() {
         );
         setCompiled(null);
         setProjectNotice(
-          `נוספו ${addedGlyphs.length} תווים מהתמונה "${file.name}" בלי למחוק את התווים הקודמים.`
+          tr(
+            `נוספו ${addedGlyphs.length} תווים מהתמונה "${file.name}" בלי למחוק את התווים הקודמים.`,
+            `Added ${addedGlyphs.length} characters from "${file.name}" without deleting existing glyphs.`
+          )
         );
         setActiveTab('glyphs');
       } catch (err) {
         setProcessError(
-          err instanceof Error ? err.message : 'שגיאה בעיבוד התמונה הנוספת.'
+          err instanceof Error
+            ? err.message
+            : tr('שגיאה בעיבוד התמונה הנוספת.', 'Error processing the additional image.')
         );
       } finally {
         setIsProcessing(false);
@@ -1494,7 +1577,12 @@ export default function App() {
     }));
     setSingleGlyphMode(false);
     setEditingGlyphId(null);
-    setAiMessage('נטענה תמונת דוגמה מטושטשת ועם רעש לבחינת ניקוי, עריכת קווי מתאר וקרנינג אוטומטי.');
+    setAiMessage(
+      tr(
+        'נטענה תמונת דוגמה מטושטשת ועם רעש לבחינת ניקוי, עריכת קווי מתאר וקרנינג אוטומטי.',
+        'Loaded a blurry, noisy sample image to test cleanup, contour editing, and automatic kerning.'
+      )
+    );
     setSourceEraseHistory([]);
     setUntouchedSourceDataUrl(sample.dataUrl);
     setSourceDataUrl(sample.dataUrl);
@@ -2275,7 +2363,12 @@ export default function App() {
       return next;
     });
     setCompiled(null);
-    setProjectNotice('בוצע ריווח וקרנינג אופטי אוטומטי אופליין בין כל האותיות.');
+    setProjectNotice(
+      tr(
+        'בוצע ריווח וקרנינג אופטי אוטומטי אופליין בין כל האותיות.',
+        'Applied offline automatic optical spacing and kerning to all glyphs.'
+      )
+    );
   };
 
   const handleAutoOptimizeSingleGlyphSpacing = (glyphId: string) => {
@@ -2325,7 +2418,9 @@ export default function App() {
       setCompiled(result);
       setLiveFontFamily(slotName);
     } catch (err) {
-      setCompileError(err instanceof Error ? err.message : 'שגיאה בקומפילציית הפונט');
+      setCompileError(
+        err instanceof Error ? err.message : tr('שגיאה בקומפילציית הפונט', 'Font compilation failed')
+      );
     } finally {
       setIsCompiling(false);
     }
@@ -2450,7 +2545,11 @@ export default function App() {
             const parsed = parseGlyphCraftProjectJson(action.projectJson);
             void applyLoadedGlyphCraftFile(parsed, action.filePath);
           } catch (err) {
-            setProjectError(err instanceof Error ? err.message : 'שגיאה בטעינת פרויקט מ-MCP');
+            setProjectError(
+              err instanceof Error
+                ? err.message
+                : tr('שגיאה בטעינת פרויקט מ-MCP', 'Failed to load project from MCP')
+            );
           }
           break;
       }
@@ -2554,11 +2653,11 @@ export default function App() {
   const editingGlyph = editingGlyphIndex >= 0 ? glyphs[editingGlyphIndex] : null;
 
   const navTabs: Array<{ id: StudioTab; step: number; label: string }> = [
-    { id: 'upload', step: 1, label: 'תמונה וניקוי' },
-    { id: 'glyphs', step: 2, label: 'אותיות וצורה' },
-    { id: 'kerning', step: 3, label: 'ריווח וקרנינג' },
-    { id: 'preview', step: 4, label: 'בדיקה חיה' },
-    { id: 'export', step: 5, label: 'הורדה וייצוא' },
+    { id: 'upload', step: 1, label: tr('תמונה וניקוי', 'Image & Clean') },
+    { id: 'glyphs', step: 2, label: tr('אותיות וצורה', 'Glyphs & Shape') },
+    { id: 'kerning', step: 3, label: tr('ריווח וקרנינג', 'Spacing & Kern') },
+    { id: 'preview', step: 4, label: tr('בדיקה חיה', 'Live Test') },
+    { id: 'export', step: 5, label: tr('הורדה וייצוא', 'Export') },
   ];
 
   const hasGlyphs = glyphs.length > 0;
@@ -2659,30 +2758,42 @@ export default function App() {
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
+          {/* UI Language Switcher */}
+          <button
+            type="button"
+            onClick={toggleLang}
+            title={tr('Switch interface to English', 'החלף ממשק לעברית')}
+            aria-label={tr('Switch interface to English', 'החלף ממשק לעברית')}
+            className="adobe-btn px-2 py-1 text-[11px] font-semibold flex items-center gap-1 whitespace-nowrap shrink-0"
+          >
+            <Globe className="w-3.5 h-3.5 text-[#6cb0ff]" />
+            <span>{isEn ? 'עברית' : 'EN'}</span>
+          </button>
+
           {/* Global Undo / Redo */}
           <div className="flex items-center bg-[#1e1e1e] border border-[#3f3f3f] rounded-[3px] p-0.5">
             <button
               type="button"
               disabled={undoStack.length === 0}
               onClick={handleGlobalUndo}
-              title="בטל פעולה אחרונה (Ctrl+Z)"
-              aria-label="בטל פעולה (Ctrl+Z)"
+              title={tr('בטל פעולה אחרונה (Ctrl+Z)', 'Undo (Ctrl+Z)')}
+              aria-label={tr('בטל פעולה (Ctrl+Z)', 'Undo (Ctrl+Z)')}
               className="px-2 py-1 text-[#d4d4d4] hover:text-white hover:bg-[#383838] rounded-[2px] disabled:opacity-30 transition-colors flex items-center gap-1"
             >
               <Undo2 className="w-3.5 h-3.5" />
-              <span className="hidden xl:inline text-[11px]">ביטול</span>
+              <span className="hidden xl:inline text-[11px]">{tr('ביטול', 'Undo')}</span>
             </button>
             <div className="h-3.5 w-px bg-[#3f3f3f]" />
             <button
               type="button"
               disabled={redoStack.length === 0}
               onClick={handleGlobalRedo}
-              title="בצע מחדש (Ctrl+Shift+Z / Ctrl+Y)"
-              aria-label="בצע מחדש (Ctrl+Shift+Z)"
+              title={tr('בצע מחדש (Ctrl+Shift+Z / Ctrl+Y)', 'Redo (Ctrl+Shift+Z / Ctrl+Y)')}
+              aria-label={tr('בצע מחדש (Ctrl+Shift+Z)', 'Redo (Ctrl+Shift+Z)')}
               className="px-2 py-1 text-[#d4d4d4] hover:text-white hover:bg-[#383838] rounded-[2px] disabled:opacity-30 transition-colors flex items-center gap-1"
             >
               <Redo2 className="w-3.5 h-3.5" />
-              <span className="hidden xl:inline text-[11px]">חזרה</span>
+              <span className="hidden xl:inline text-[11px]">{tr('חזרה', 'Redo')}</span>
             </button>
           </div>
 
@@ -2698,7 +2809,9 @@ export default function App() {
             className="adobe-btn-primary px-3 py-1 text-xs font-semibold whitespace-nowrap shrink-0 flex items-center gap-1.5"
           >
             <Download className="w-3.5 h-3.5" />
-            <span>{isCompiling ? 'מקמפל...' : 'ייצוא פונט'}</span>
+            <span>
+              {isCompiling ? tr('מקמפל...', 'Compiling...') : tr('ייצוא פונט', 'Export Font')}
+            </span>
           </button>
         </div>
       </header>
@@ -2707,28 +2820,30 @@ export default function App() {
       <section className="bg-[#2c2c2c] border-b border-[#3f3f3f] px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 text-xs">
         <div className="flex items-center gap-2.5 min-w-0 flex-wrap">
           <label className="flex items-center gap-1.5 min-w-0">
-            <span className="text-[11px] text-[#a3a3a3] whitespace-nowrap">פרויקט:</span>
+            <span className="text-[11px] text-[#a3a3a3] whitespace-nowrap">{tr('פרויקט:', 'Project:')}</span>
             <input
               type="text"
               value={currentProjectName}
               onChange={(e) => setCurrentProjectName(e.target.value)}
               maxLength={120}
-              aria-label="שם הפרויקט"
+              aria-label={tr('שם הפרויקט', 'Project name')}
               className="adobe-input text-xs font-medium px-2 py-0.5 w-40 sm:w-52"
             />
           </label>
           <div className="hidden sm:flex items-center gap-2 text-[11px] text-[#a3a3a3] tabular-nums">
             <span>
               {currentProjectId
-                ? 'שמור בענן'
+                ? tr('שמור בענן', 'Saved in Cloud')
                 : currentLocalFileName
                   ? currentLocalFileName
-                  : 'טיוטה מקומית'}
+                  : tr('טיוטה מקומית', 'Local Draft')}
             </span>
             {fontMode === 'raster' && (
               <>
                 <span aria-hidden="true">·</span>
-                <span className="text-[#6cb0ff] font-medium">מצב תמונה מקורית</span>
+                <span className="text-[#6cb0ff] font-medium">
+                  {tr('מצב תמונה מקורית', 'Original Image Mode')}
+                </span>
               </>
             )}
           </div>
@@ -2742,7 +2857,7 @@ export default function App() {
                 type="button"
                 onClick={() => setProjectNotice(null)}
                 className="text-emerald-300/70 hover:text-emerald-200"
-                aria-label="סגור הודעה"
+                aria-label={tr('סגור הודעה', 'Close notice')}
               >
                 <X className="w-3 h-3" />
               </button>
@@ -2755,7 +2870,7 @@ export default function App() {
                 type="button"
                 onClick={() => setProjectError(null)}
                 className="text-red-300/70 hover:text-red-200"
-                aria-label="סגור שגיאה"
+                aria-label={tr('סגור שגיאה', 'Close error')}
               >
                 <X className="w-3 h-3" />
               </button>
@@ -2766,10 +2881,10 @@ export default function App() {
             type="button"
             onClick={() => void handleOpenLocalProjectFile()}
             className="adobe-btn px-2.5 py-1 text-[11px] font-medium flex items-center gap-1 whitespace-nowrap"
-            title="פתח פרויקט שמור במחשב (.glyphcraft)"
+            title={tr('פתח פרויקט שמור במחשב (.glyphcraft)', 'Open saved project file (.glyphcraft)')}
           >
             <Upload className="w-3 h-3 text-[#b8b8b8]" />
-            <span>פתיחה</span>
+            <span>{tr('פתיחה', 'Open')}</span>
           </button>
 
           {hasGlyphs && (
@@ -2778,10 +2893,13 @@ export default function App() {
               disabled={isProcessing}
               onClick={() => appendImageInputRef.current?.click()}
               className="adobe-btn px-2.5 py-1 text-[11px] font-medium flex items-center gap-1 whitespace-nowrap border-[#2680eb]/60 text-[#89c4ff]"
-              title="הוסף תמונה נוספת (למשל ספרות, פיסוק או אותיות חסרות) בלי למחוק את התווים הקיימים"
+              title={tr(
+                'הוסף תמונה נוספת (למשל ספרות, פיסוק או אותיות חסרות) בלי למחוק את התווים הקיימים',
+                'Append an additional image (digits, punctuation, missing letters) without deleting existing glyphs'
+              )}
             >
               <ImageIcon className="w-3 h-3 text-[#6cb0ff]" />
-              <span>הוסף תמונה</span>
+              <span>{tr('הוסף תמונה', 'Add Image')}</span>
             </button>
           )}
 
@@ -2790,10 +2908,10 @@ export default function App() {
             disabled={!hasGlyphs && !sourceDataUrl}
             onClick={() => void handleSaveLocalProjectFile()}
             className="adobe-btn px-2.5 py-1 text-[11px] font-medium flex items-center gap-1 whitespace-nowrap"
-            title="שמור את הפרויקט במחשב כקובץ .glyphcraft"
+            title={tr('שמור את הפרויקט במחשב כקובץ .glyphcraft', 'Save project to computer as .glyphcraft')}
           >
             <Save className="w-3 h-3 text-[#6cb0ff]" />
-            <span>שמירה (.glyphcraft)</span>
+            <span>{tr('שמירה (.glyphcraft)', 'Save (.glyphcraft)')}</span>
           </button>
 
           {user ? (
@@ -2806,10 +2924,10 @@ export default function App() {
               <Save className="w-3 h-3" />
               <span>
                 {isSavingProject
-                  ? 'שומר...'
+                  ? tr('שומר...', 'Saving...')
                   : currentProjectId
-                    ? 'שמור שינויים'
-                    : 'שמור בענן'}
+                    ? tr('שמור שינויים', 'Save Changes')
+                    : tr('שמור בענן', 'Save to Cloud')}
               </span>
             </button>
           ) : (
@@ -2820,7 +2938,7 @@ export default function App() {
               className="adobe-btn px-2.5 py-1 text-[11px] font-medium flex items-center gap-1 whitespace-nowrap"
             >
               <LogIn className="w-3 h-3 text-[#b8b8b8]" />
-              <span>התחברות</span>
+              <span>{tr('התחברות', 'Sign In')}</span>
             </button>
           )}
 
@@ -2835,7 +2953,8 @@ export default function App() {
           >
             <FolderOpen className="w-3 h-3 text-[#b8b8b8]" />
             <span className="tabular-nums">
-              פרויקטים{user ? ` (${savedProjects.length})` : ''}
+              {tr('פרויקטים', 'Projects')}
+              {user ? ` (${savedProjects.length})` : ''}
             </span>
           </button>
 
@@ -2850,7 +2969,7 @@ export default function App() {
                 ? 'border-[#2680eb]/60 bg-[#1473e6]/20 hover:bg-[#1473e6]/30 text-[#89c4ff]'
                 : 'border-[#4a4a4a] bg-[#323232] hover:bg-[#404040] text-[#d4d4d4]'
             }`}
-            title="חיבור שרת MCP מובנה לעבודה רציפה עם Claude"
+            title={tr('חיבור שרת MCP מובנה לעבודה רציפה עם Claude', 'Connect built-in MCP server for Claude')}
           >
             <Plug className="w-3 h-3" />
             <span>MCP</span>
@@ -2864,7 +2983,7 @@ export default function App() {
                 ? 'border-emerald-500/60 bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300'
                 : 'border-[#4a4a4a] bg-[#323232] hover:bg-[#404040] text-[#d4d4d4]'
             }`}
-            title="עדכוני תוכנה אוטומטיים מ-GitHub"
+            title={tr('עדכוני תוכנה אוטומטיים מ-GitHub', 'Automatic GitHub software updates')}
           >
             {desktopUpdater?.status === 'available' || desktopUpdater?.status === 'downloaded' ? (
               <Download className="w-3 h-3 text-emerald-400" />
@@ -2879,10 +2998,10 @@ export default function App() {
             )}
             <span className="tabular-nums">
               {desktopUpdater?.status === 'downloaded'
-                ? `התקן v${desktopUpdater.availableVersion}`
+                ? tr(`התקן v${desktopUpdater.availableVersion}`, `Install v${desktopUpdater.availableVersion}`)
                 : desktopUpdater?.status === 'available'
-                  ? `עדכון v${desktopUpdater.availableVersion}`
-                  : `v${desktopUpdater?.currentVersion || '1.4.0'}`}
+                  ? tr(`עדכון v${desktopUpdater.availableVersion}`, `Update v${desktopUpdater.availableVersion}`)
+                  : `v${desktopUpdater?.currentVersion || '1.6.0'}`}
             </span>
           </button>
         </div>
@@ -2910,13 +3029,13 @@ export default function App() {
       <div className="flex-1 flex min-h-0">
         {/* Classic Vertical Adobe Illustrator Tool Rail */}
         <aside
-          aria-label="סרגל כלים"
-          className="hidden sm:flex flex-col items-center gap-1 w-11 shrink-0 bg-[#262626] border-l border-[#3f3f3f] py-2 select-none"
+          aria-label={tr('סרגל כלים', 'Toolbar')}
+          className="hidden sm:flex flex-col items-center gap-1 w-11 shrink-0 bg-[#262626] border-e border-[#3f3f3f] py-2 select-none"
         >
           <button
             type="button"
             onClick={() => setActiveTab('upload')}
-            title="תמונה, ניקוי, חיתוך ומחק"
+            title={tr('תמונה, ניקוי, חיתוך ומחק', 'Image, Cleanup, Crop & Eraser')}
             className={`w-8 h-8 rounded-[3px] flex items-center justify-center transition-colors ${
               activeTab === 'upload'
                 ? 'bg-[#1473e6] text-white'
@@ -2928,7 +3047,7 @@ export default function App() {
           <button
             type="button"
             onClick={() => setActiveTab('glyphs')}
-            title="בחירת אותיות וצורות (V)"
+            title={tr('בחירת אותיות וצורות (V)', 'Select Glyphs & Shapes (V)')}
             className={`w-8 h-8 rounded-[3px] flex items-center justify-center transition-colors ${
               activeTab === 'glyphs'
                 ? 'bg-[#1473e6] text-white'
@@ -2943,7 +3062,7 @@ export default function App() {
             onClick={() => {
               if (glyphs[0]) setEditingGlyphId(editingGlyphId ?? glyphs[0].id);
             }}
-            title="עורך וקטור ונקודות עיגון (עט/צורה)"
+            title={tr('עורך וקטור ונקודות עיגון (עט/צורה)', 'Vector & Anchor Point Editor')}
             className="w-8 h-8 rounded-[3px] flex items-center justify-center text-[#c4c4c4] hover:bg-[#383838] hover:text-white disabled:opacity-30 transition-colors"
           >
             <PenTool className="w-4 h-4" />
@@ -2951,7 +3070,7 @@ export default function App() {
           <button
             type="button"
             onClick={() => setActiveTab('kerning')}
-            title="ריווח צדדים וקרנינג אופטי"
+            title={tr('ריווח צדדים וקרנינג אופטי', 'Sidebearings & Optical Kerning')}
             className={`w-8 h-8 rounded-[3px] flex items-center justify-center transition-colors ${
               activeTab === 'kerning'
                 ? 'bg-[#1473e6] text-white'
@@ -2963,7 +3082,7 @@ export default function App() {
           <button
             type="button"
             onClick={() => setActiveTab('preview')}
-            title="בדיקה חיה של הפונט"
+            title={tr('בדיקה חיה של הפונט', 'Live Font Preview')}
             className={`w-8 h-8 rounded-[3px] flex items-center justify-center transition-colors ${
               activeTab === 'preview'
                 ? 'bg-[#1473e6] text-white'
@@ -2975,7 +3094,7 @@ export default function App() {
           <button
             type="button"
             onClick={() => setActiveTab('export')}
-            title="שכבות, מטא-דאטה וייצוא"
+            title={tr('שכבות, מטא-דאטה וייצוא', 'Metadata & Export')}
             className={`w-8 h-8 rounded-[3px] flex items-center justify-center transition-colors ${
               activeTab === 'export'
                 ? 'bg-[#1473e6] text-white'
@@ -2991,7 +3110,7 @@ export default function App() {
             type="button"
             disabled={!hasGlyphs || isRecognizingAi}
             onClick={() => void handleRunAiRecognize()}
-            title="זיהוי אוטומטי חכם של כל התווים"
+            title={tr('זיהוי אוטומטי חכם של כל התווים', 'Auto-recognize all characters')}
             className="w-8 h-8 rounded-[3px] flex items-center justify-center text-[#89c4ff] hover:bg-[#383838] disabled:opacity-30 transition-colors"
           >
             <Sparkles className="w-4 h-4" />
@@ -3000,7 +3119,7 @@ export default function App() {
             type="button"
             disabled={!hasGlyphs}
             onClick={() => setActiveTab('preview')}
-            title="תצוגה מקדימה"
+            title={tr('תצוגה מקדימה', 'Preview')}
             className="w-8 h-8 rounded-[3px] flex items-center justify-center text-[#c4c4c4] hover:bg-[#383838] hover:text-white disabled:opacity-30 transition-colors"
           >
             <Eye className="w-4 h-4" />
@@ -3012,7 +3131,7 @@ export default function App() {
             type="button"
             disabled={undoStack.length === 0}
             onClick={handleGlobalUndo}
-            title="בטל פעולה (Ctrl+Z)"
+            title={tr('בטל פעולה (Ctrl+Z)', 'Undo (Ctrl+Z)')}
             className="w-8 h-8 rounded-[3px] flex items-center justify-center text-[#c4c4c4] hover:bg-[#383838] hover:text-white disabled:opacity-30 transition-colors"
           >
             <Undo2 className="w-3.5 h-3.5" />
@@ -3021,7 +3140,7 @@ export default function App() {
             type="button"
             disabled={redoStack.length === 0}
             onClick={handleGlobalRedo}
-            title="בצע מחדש (Ctrl+Shift+Z)"
+            title={tr('בצע מחדש (Ctrl+Shift+Z)', 'Redo (Ctrl+Shift+Z)')}
             className="w-8 h-8 rounded-[3px] flex items-center justify-center text-[#c4c4c4] hover:bg-[#383838] hover:text-white disabled:opacity-30 transition-colors"
           >
             <Redo2 className="w-3.5 h-3.5" />
@@ -3037,7 +3156,7 @@ export default function App() {
                 type="button"
                 onClick={() => setProcessError(null)}
                 className="text-red-700 hover:text-red-900"
-                aria-label="סגור שגיאה"
+                aria-label={tr('סגור שגיאה', 'Close error')}
               >
                 <X className="w-4 h-4" />
               </button>
@@ -3192,8 +3311,11 @@ export default function App() {
         <div className="flex items-center gap-3 min-w-0 truncate">
           <span>
             {hasGlyphs
-              ? `${glyphs.filter((g) => g.enabled).length} / ${glyphs.length} תווים פעילים`
-              : 'לא נטענה תמונה'}
+              ? tr(
+                  `${glyphs.filter((g) => g.enabled).length} / ${glyphs.length} תווים פעילים`,
+                  `${glyphs.filter((g) => g.enabled).length} / ${glyphs.length} active glyphs`
+                )
+              : tr('לא נטענה תמונה', 'No image loaded')}
           </span>
           {hasGlyphs && fontCoverage.missingCore.length > 0 && (
             <>
@@ -3202,23 +3324,38 @@ export default function App() {
                 type="button"
                 onClick={() => setActiveTab('glyphs')}
                 className="text-amber-400 hover:underline font-medium"
-                title={`חסרות: ${fontCoverage.missingCore.join(', ')}`}
+                title={tr(
+                  `חסרות: ${fontCoverage.missingCore.join(', ')}`,
+                  `Missing: ${fontCoverage.missingCore.join(', ')}`
+                )}
               >
-                חסרות {fontCoverage.missingCore.length} אותיות
+                {tr(
+                  `חסרות ${fontCoverage.missingCore.length} אותיות`,
+                  `${fontCoverage.missingCore.length} missing letters`
+                )}
               </button>
             </>
           )}
           <span className="text-[#525252]">|</span>
-          <span>{fontMode === 'raster' ? 'תמונה מקורית' : 'וקטור (OTF/TTF)'}</span>
+          <span>
+            {fontMode === 'raster'
+              ? tr('תמונה מקורית', 'Original Image')
+              : tr('וקטור (OTF/TTF)', 'Vector (OTF/TTF)')}
+          </span>
           <span className="text-[#525252]">|</span>
-          <span>{direction === 'rtl' ? 'RTL עברית' : 'LTR אנגלית'}</span>
+          <span>
+            {direction === 'rtl' ? tr('RTL עברית', 'RTL Hebrew') : tr('LTR אנגלית', 'LTR English')}
+          </span>
         </div>
         <div className="flex items-center gap-3 shrink-0">
           <span className="hidden sm:inline">
-            Ctrl+Z ביטול ({undoStack.length}) · Ctrl+Shift+Z חזרה ({redoStack.length})
+            {tr(
+              `Ctrl+Z ביטול (${undoStack.length}) · Ctrl+Shift+Z חזרה (${redoStack.length})`,
+              `Ctrl+Z Undo (${undoStack.length}) · Ctrl+Shift+Z Redo (${redoStack.length})`
+            )}
           </span>
           <span className="text-[#525252] hidden sm:inline">|</span>
-          <span>GlyphCraft v{desktopUpdater?.currentVersion || '1.5.0'}</span>
+          <span>GlyphCraft v{desktopUpdater?.currentVersion || '1.6.0'}</span>
         </div>
       </footer>
 

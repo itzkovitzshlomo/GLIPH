@@ -9,6 +9,7 @@ import {
   X,
   AlertCircle,
 } from 'lucide-react';
+import { useI18n } from '../lib/i18n';
 import type { DesktopUpdaterState } from '../types/desktop';
 
 interface GitHubUpdaterModalProps {
@@ -45,6 +46,7 @@ export const GitHubUpdaterModal: React.FC<GitHubUpdaterModalProps> = ({
   onDesktopStateChange,
   onClose,
 }) => {
+  const { tr, dir } = useI18n();
   const bridge = typeof window !== 'undefined' ? window.glyphCraftDesktop : undefined;
   const isDesktop = Boolean(bridge?.isDesktop);
 
@@ -101,7 +103,12 @@ export const GitHubUpdaterModal: React.FC<GitHubUpdaterModalProps> = ({
   const handleWebCheck = async () => {
     const slug = normalizeRepoSlug(repoInput);
     if (!slug) {
-      setWebError('הזן מאגר GitHub תקין בפורמט owner/repo (או הדבק כתובת מלאה מ-GitHub).');
+      setWebError(
+        tr(
+          'הזן מאגר GitHub תקין בפורמט owner/repo (או הדבק כתובת מלאה מ-GitHub).',
+          'Enter a valid GitHub repository as owner/repo (or paste a full GitHub URL).'
+        )
+      );
       return;
     }
     try {
@@ -118,11 +125,18 @@ export const GitHubUpdaterModal: React.FC<GitHubUpdaterModalProps> = ({
         headers: { Accept: 'application/vnd.github+json' },
       });
       if (res.status === 404) {
-        setWebError('עדיין לא פורסם Release ב-GitHub למאגר זה (יש להריץ Release או לדחוף תגית v1.0.1).');
+        setWebError(
+          tr(
+            'עדיין לא פורסם Release ב-GitHub למאגר זה (יש להריץ Release או לדחוף תגית v1.6.0).',
+            'No GitHub Release published for this repository yet (create a release or push a v1.6.0 tag).'
+          )
+        );
         return;
       }
       if (!res.ok) {
-        throw new Error(`שגיאה בבדיקה מול GitHub (${res.status})`);
+        throw new Error(
+          tr(`שגיאה בבדיקה מול GitHub (${res.status})`, `GitHub check failed (${res.status})`)
+        );
       }
       const data = (await res.json()) as {
         tag_name?: string;
@@ -144,7 +158,11 @@ export const GitHubUpdaterModal: React.FC<GitHubUpdaterModalProps> = ({
         exeName: setupAsset?.name || null,
       });
     } catch (err) {
-      setWebError(err instanceof Error ? err.message : 'שגיאה בגישה ל-GitHub Releases');
+      setWebError(
+        err instanceof Error
+          ? err.message
+          : tr('שגיאה בגישה ל-GitHub Releases', 'Failed to reach GitHub Releases')
+      );
     } finally {
       setWebChecking(false);
     }
@@ -156,7 +174,7 @@ export const GitHubUpdaterModal: React.FC<GitHubUpdaterModalProps> = ({
   return (
     <div
       className="fixed inset-0 z-50 bg-zinc-950/60 backdrop-blur-[2px] flex items-center justify-center p-4"
-      dir="rtl"
+      dir={dir}
       onClick={onClose}
     >
       <div
@@ -169,10 +187,13 @@ export const GitHubUpdaterModal: React.FC<GitHubUpdaterModalProps> = ({
             <GitBranch className="w-5 h-5 text-[#2563EB]" />
             <div>
               <h2 className="text-base font-semibold text-zinc-950">
-                עדכון תוכנה אוטומטי מ-GitHub
+                {tr('עדכון תוכנה אוטומטי מ-GitHub', 'GitHub Auto-Updater')}
               </h2>
               <p className="text-xs text-zinc-500">
-                בדיקת גרסאות חדשות ישירות מ-GitHub Releases והתקנה בלחיצת כפתור
+                {tr(
+                  'בדיקת גרסאות חדשות ישירות מ-GitHub Releases והתקנה בלחיצת כפתור',
+                  'Check for new releases directly from GitHub Releases and install in one click'
+                )}
               </p>
             </div>
           </div>
@@ -181,7 +202,7 @@ export const GitHubUpdaterModal: React.FC<GitHubUpdaterModalProps> = ({
             type="button"
             onClick={onClose}
             className="p-2 text-zinc-500 hover:text-zinc-900 hover:bg-zinc-100 rounded-lg transition-colors"
-            aria-label="סגור"
+            aria-label={tr('סגור', 'Close')}
           >
             <X className="w-4 h-4" />
           </button>
@@ -192,19 +213,19 @@ export const GitHubUpdaterModal: React.FC<GitHubUpdaterModalProps> = ({
           {/* Current Version Card */}
           <div className="bg-zinc-50 border border-zinc-200 rounded-xl p-4 flex items-center justify-between gap-3">
             <div>
-              <div className="text-xs text-zinc-500">גרסה מותקנת כעת</div>
+              <div className="text-xs text-zinc-500">{tr('גרסה מותקנת כעת', 'Installed version')}</div>
               <div className="text-base font-bold text-zinc-950 font-mono tabular-nums mt-0.5">
-                v{desktopState?.currentVersion || import.meta.env.VITE_APP_VERSION || '1.5.0'}
+                v{desktopState?.currentVersion || import.meta.env.VITE_APP_VERSION || '1.6.0'}
               </div>
             </div>
-            <div className="text-left text-xs text-zinc-600">
+            <div className="text-end text-xs text-zinc-600">
               {isDesktop
                 ? desktopState?.isPortable
-                  ? 'אפליקציית Windows (Portable EXE)'
+                  ? tr('אפליקציית Windows (Portable EXE)', 'Windows App (Portable EXE)')
                   : desktopState?.isPackaged
-                    ? 'אפליקציית Windows מותקנת (עדכון אוטומטי מלא)'
-                    : 'מצב פיתוח Desktop'
-                : 'גרסת דפדפן (Web)'}
+                    ? tr('אפליקציית Windows מותקנת (עדכון אוטומטי מלא)', 'Installed Windows App (full auto-update)')
+                    : tr('מצב פיתוח Desktop', 'Desktop Dev Mode')
+                : tr('גרסת דפדפן (Web)', 'Browser Version (Web)')}
             </div>
           </div>
 
@@ -212,7 +233,7 @@ export const GitHubUpdaterModal: React.FC<GitHubUpdaterModalProps> = ({
           <div className="space-y-2">
             <label className="block space-y-1.5">
               <span className="text-xs font-semibold text-zinc-800">
-                מאגר GitHub לעדכונים (owner/repo או קישור מלא)
+                {tr('מאגר GitHub לעדכונים (owner/repo או קישור מלא)', 'GitHub repository (owner/repo or full URL)')}
               </span>
               <div className="flex items-center gap-2">
                 <input
@@ -230,7 +251,7 @@ export const GitHubUpdaterModal: React.FC<GitHubUpdaterModalProps> = ({
                   className="px-4 py-2 text-xs font-semibold bg-[#2563EB] hover:bg-[#1D4ED8] text-white rounded-lg transition-colors flex items-center gap-1.5 disabled:opacity-40 whitespace-nowrap"
                 >
                   <RefreshCw className={`w-3.5 h-3.5 ${busy ? 'animate-spin' : ''}`} />
-                  <span>{busy ? 'בודק...' : 'בדוק עדכונים עכשיו'}</span>
+                  <span>{busy ? tr('בודק...', 'Checking...') : tr('בדוק עדכונים עכשיו', 'Check Now')}</span>
                 </button>
               </div>
             </label>
@@ -243,7 +264,7 @@ export const GitHubUpdaterModal: React.FC<GitHubUpdaterModalProps> = ({
                   onChange={(e) => void handleDesktopToggleAutoCheck(e.target.checked)}
                   className="accent-[#2563EB] rounded"
                 />
-                <span>בדוק עדכונים אוטומטית בכל פתיחה של התוכנה</span>
+                <span>{tr('בדוק עדכונים אוטומטית בכל פתיחה של התוכנה', 'Automatically check for updates on startup')}</span>
               </label>
             )}
           </div>
@@ -254,7 +275,7 @@ export const GitHubUpdaterModal: React.FC<GitHubUpdaterModalProps> = ({
               {status === 'up-to-date' && !desktopState.error && (
                 <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-3.5 flex items-center gap-2.5 text-xs text-emerald-900">
                   <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                  <span>התוכנה מעודכנת לגרסה האחרונה הזמינה ב-GitHub.</span>
+                  <span>{tr('התוכנה מעודכנת לגרסה האחרונה הזמינה ב-GitHub.', 'You are running the latest version available on GitHub.')}</span>
                 </div>
               )}
 
@@ -271,7 +292,7 @@ export const GitHubUpdaterModal: React.FC<GitHubUpdaterModalProps> = ({
                     <div className="flex items-center justify-between gap-2">
                       <div>
                         <div className="text-xs font-semibold text-blue-950">
-                          זמינה גרסה חדשה: v{desktopState.availableVersion}
+                          {tr(`זמינה גרסה חדשה: v${desktopState.availableVersion}`, `New version available: v${desktopState.availableVersion}`)}
                         </div>
                         {desktopState.downloadAssetName && (
                           <div className="text-[11px] text-blue-800/80 font-mono mt-0.5">
@@ -285,7 +306,7 @@ export const GitHubUpdaterModal: React.FC<GitHubUpdaterModalProps> = ({
                           onClick={() => void bridge?.openExternalUrl(desktopState.releaseUrl!)}
                           className="text-xs text-[#1D4ED8] hover:underline flex items-center gap-1"
                         >
-                          <span>צפה ב-GitHub</span>
+                          <span>{tr('צפה ב-GitHub', 'View on GitHub')}</span>
                           <ExternalLink className="w-3 h-3" />
                         </button>
                       )}
@@ -300,7 +321,7 @@ export const GitHubUpdaterModal: React.FC<GitHubUpdaterModalProps> = ({
                     {status === 'downloading' && (
                       <div className="space-y-1.5">
                         <div className="flex justify-between text-xs text-blue-900 font-medium">
-                          <span>מוריד עדכון מ-GitHub...</span>
+                          <span>{tr('מוריד עדכון מ-GitHub...', 'Downloading update from GitHub...')}</span>
                           <span className="font-mono tabular-nums">
                             {desktopState.downloadProgress}%
                           </span>
@@ -321,7 +342,7 @@ export const GitHubUpdaterModal: React.FC<GitHubUpdaterModalProps> = ({
                         className="w-full py-2.5 text-xs font-semibold bg-[#2563EB] hover:bg-[#1D4ED8] text-white rounded-lg transition-colors flex items-center justify-center gap-2"
                       >
                         <Download className="w-4 h-4" />
-                        <span>הורד והכן עדכון (v{desktopState.availableVersion})</span>
+                        <span>{tr(`הורד והכן עדכון (v${desktopState.availableVersion})`, `Download update (v${desktopState.availableVersion})`)}</span>
                       </button>
                     )}
 
@@ -330,8 +351,9 @@ export const GitHubUpdaterModal: React.FC<GitHubUpdaterModalProps> = ({
                         <div className="text-xs text-emerald-800 font-medium flex items-center gap-1.5">
                           <CheckCircle2 className="w-4 h-4 text-emerald-600" />
                           <span>
-                            העדכון הורד בהצלחה
-                            {desktopState.isPortable ? ' לתיקיית ההורדות' : ' ומוכן להתקנה'}.
+                            {desktopState.isPortable
+                              ? tr('העדכון הורד בהצלחה לתיקיית ההורדות.', 'Update downloaded to your Downloads folder.')
+                              : tr('העדכון הורד בהצלחה ומוכן להתקנה.', 'Update downloaded and ready to install.')}
                           </span>
                         </div>
                         <button
@@ -342,8 +364,8 @@ export const GitHubUpdaterModal: React.FC<GitHubUpdaterModalProps> = ({
                           <RotateCw className="w-4 h-4" />
                           <span>
                             {desktopState.isPortable
-                              ? 'פתח קובץ גרסה חדשה'
-                              : 'התקן עדכון והפעל מחדש עכשיו'}
+                              ? tr('פתח קובץ גרסה חדשה', 'Open new version file')
+                              : tr('התקן עדכון והפעל מחדש עכשיו', 'Install update & restart now')}
                           </span>
                         </button>
                       </div>
@@ -367,7 +389,7 @@ export const GitHubUpdaterModal: React.FC<GitHubUpdaterModalProps> = ({
                 <div className="bg-blue-50/70 border border-blue-200 rounded-xl p-4 space-y-3">
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-semibold text-blue-950">
-                      הגרסה האחרונה ב-GitHub: v{webRelease.version}
+                      {tr(`הגרסה האחרונה ב-GitHub: v${webRelease.version}`, `Latest on GitHub: v${webRelease.version}`)}
                     </span>
                     <a
                       href={webRelease.releaseUrl}
@@ -375,7 +397,7 @@ export const GitHubUpdaterModal: React.FC<GitHubUpdaterModalProps> = ({
                       rel="noopener noreferrer"
                       className="text-xs text-[#1D4ED8] hover:underline flex items-center gap-1"
                     >
-                      <span>דף השחרור</span>
+                      <span>{tr('דף השחרור', 'Release page')}</span>
                       <ExternalLink className="w-3 h-3" />
                     </a>
                   </div>
@@ -392,7 +414,7 @@ export const GitHubUpdaterModal: React.FC<GitHubUpdaterModalProps> = ({
                       className="w-full py-2.5 text-xs font-semibold bg-[#2563EB] hover:bg-[#1D4ED8] text-white rounded-lg transition-colors flex items-center justify-center gap-2"
                     >
                       <Download className="w-4 h-4" />
-                      <span>הורד תוכנה מעודכנת ({webRelease.exeName})</span>
+                      <span>{tr(`הורד תוכנה מעודכנת (${webRelease.exeName})`, `Download installer (${webRelease.exeName})`)}</span>
                     </a>
                   )}
                 </div>
@@ -401,9 +423,15 @@ export const GitHubUpdaterModal: React.FC<GitHubUpdaterModalProps> = ({
           )}
 
           <p className="text-[11px] text-zinc-500 leading-relaxed border-t border-zinc-200 pt-3">
-            בכל ייצוא או דחיפה לענף הראשי ב-GitHub, פעולת{' '}
+            {tr(
+              'בכל ייצוא או דחיפה לענף הראשי ב-GitHub, פעולת ',
+              'On every push to the main branch on GitHub, '
+            )}
             <code className="font-mono bg-zinc-100 px-1 rounded">Build Windows EXE</code>{' '}
-            בונה את קובץ ההתקנה ומפרסמת אוטומטית גרסה חדשה ב-GitHub Releases (או לפי מספר גרסה שתזין ידנית). התוכנה המותקנת ב-Windows תזהה ותתקין אותה אוטומטית.
+            {tr(
+              'בונה את קובץ ההתקנה ומפרסמת אוטומטית גרסה חדשה ב-GitHub Releases (או לפי מספר גרסה שתזין ידנית). התוכנה המותקנת ב-Windows תזהה ותתקין אותה אוטומטית.',
+              'builds the installer and publishes a new release automatically to GitHub Releases. The installed Windows app detects and installs updates automatically.'
+            )}
           </p>
         </div>
       </div>

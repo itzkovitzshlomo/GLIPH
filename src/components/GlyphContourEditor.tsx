@@ -57,6 +57,7 @@ import {
   transformContours,
 } from '../lib/vectorSmoother';
 import type { SplitAxis, SplitDirection } from '../lib/glyphExtractor';
+import { useI18n } from '../lib/i18n';
 import type { ExtractedGlyph, GlyphContour, VectorSmoothSettings } from '../types/font';
 
 type OutlineTool =
@@ -171,6 +172,7 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
   onMergeWithNext,
   onAutoOptimizeGlyphSpacing,
 }) => {
+  const { tr } = useI18n();
   const isRasterGlyph =
     (glyph.glyphMode === 'raster' || (!glyph.fontPathD && Boolean(glyph.rasterDataUrl))) &&
     Boolean(glyph.rasterDataUrl);
@@ -1100,7 +1102,7 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
                 disabled={!hasPrev}
                 onClick={onPrev}
                 className="p-1.5 rounded-lg border border-zinc-200 hover:bg-zinc-50 disabled:opacity-35"
-                title="אות קודמת"
+                title={tr('אות קודמת', 'Previous glyph')}
               >
                 <ChevronRight className="w-4 h-4" />
               </button>
@@ -1109,19 +1111,19 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
                 disabled={!hasNext}
                 onClick={onNext}
                 className="p-1.5 rounded-lg border border-zinc-200 hover:bg-zinc-50 disabled:opacity-35"
-                title="אות הבאה"
+                title={tr('אות הבאה', 'Next glyph')}
               >
                 <ChevronLeft className="w-4 h-4" />
               </button>
             </div>
             <div>
               <h2 className="text-sm font-semibold text-zinc-900">
-                עורך האות &quot;{glyph.char}&quot;
+                {tr(`עורך האות "${glyph.char}"`, `Glyph Editor "${glyph.char}"`)}
               </h2>
               <p className="text-xs text-zinc-500 font-mono tabular-nums">
                 {isRasterGlyph
-                  ? `${glyph.name} · ${glyph.rasterWidthPx ?? Math.round(glyph.bbox.width)}×${glyph.rasterHeightPx ?? Math.round(glyph.bbox.height)}px · תמונה מקורית`
-                  : `${glyph.name} · ${editableNodes.length} נקודות · ${glyph.contours.length} צורות`}
+                  ? `${glyph.name} · ${glyph.rasterWidthPx ?? Math.round(glyph.bbox.width)}×${glyph.rasterHeightPx ?? Math.round(glyph.bbox.height)}px · ${tr('תמונה מקורית', 'Original image')}`
+                  : `${glyph.name} · ${editableNodes.length} ${tr('נקודות', 'nodes')} · ${glyph.contours.length} ${tr('צורות', 'contours')}`}
               </p>
             </div>
           </div>
@@ -1136,7 +1138,7 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
                     canvasMode === 'outlines' ? 'bg-white text-zinc-900 shadow-xs' : 'text-zinc-600'
                   }`}
                 >
-                  נקודות וקווים
+                  {tr('נקודות וקווים', 'Outlines & Nodes')}
                 </button>
               )}
               <button
@@ -1146,7 +1148,7 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
                   canvasMode === 'metrics' ? 'bg-white text-zinc-900 shadow-xs' : 'text-zinc-600'
                 }`}
               >
-                מיקום ורווחים בשורה
+                {tr('מיקום ורווחים בשורה', 'Baseline & Spacing')}
               </button>
               <button
                 type="button"
@@ -1155,7 +1157,7 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
                   canvasMode === 'split' ? 'bg-white text-zinc-900 shadow-xs' : 'text-zinc-600'
                 }`}
               >
-                לפני / אחרי
+                {tr('לפני / אחרי', 'Before / After')}
               </button>
               {!isRasterGlyph && (
                 <button
@@ -1165,7 +1167,7 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
                     canvasMode === 'overlay' ? 'bg-white text-zinc-900 shadow-xs' : 'text-zinc-600'
                   }`}
                 >
-                  גולמי מול חלק
+                  {tr('גולמי מול חלק', 'Raw vs Smooth')}
                 </button>
               )}
             </div>
@@ -1174,7 +1176,7 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
               type="button"
               onClick={onClose}
               className="p-1.5 rounded-lg text-zinc-500 hover:text-zinc-900 hover:bg-zinc-100"
-              aria-label="סגור"
+              aria-label={tr('סגור', 'Close')}
             >
               <X className="w-5 h-5" />
             </button>
@@ -1184,7 +1186,7 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
         {/* Body Split */}
         <div className="flex-1 overflow-y-auto grid grid-cols-1 lg:grid-cols-[1fr_380px]">
           {/* Interactive Canvas */}
-          <div className="p-5 adobe-pasteboard flex flex-col items-center justify-center relative min-h-[480px] border-b lg:border-b-0 lg:border-l border-[#3f3f3f]">
+          <div className="p-5 adobe-pasteboard flex flex-col items-center justify-center relative min-h-[480px] border-b lg:border-b-0 lg:border-e border-[#3f3f3f]">
             {canvasMode === 'outlines' && (
               <div className="w-full max-w-[540px] space-y-2.5">
                 {/* Illustrator-Style Outline Tool Switcher */}
@@ -1193,7 +1195,7 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
                     <button
                       type="button"
                       onClick={() => setOutlineTool('selectGlyph')}
-                      title="כלי בחירה והזזת כל האות (V)"
+                      title={tr('כלי בחירה והזזת כל האות (V)', 'Selection Tool — move whole glyph (V)')}
                       className={`px-2 py-1 text-[11px] font-medium rounded-[3px] flex items-center gap-1 transition-colors whitespace-nowrap ${
                         outlineTool === 'selectGlyph'
                           ? 'bg-[#1473e6] text-white'
@@ -1201,12 +1203,12 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
                       }`}
                     >
                       <Move className="w-3.5 h-3.5" />
-                      <span>הזז אות (V)</span>
+                      <span>{tr('הזז אות (V)', 'Move (V)')}</span>
                     </button>
                     <button
                       type="button"
                       onClick={() => setOutlineTool('moveNode')}
-                      title="בחירה ישירה - הזזת נקודות וידיות בזייה (A)"
+                      title={tr('בחירה ישירה - הזזת נקודות וידיות בזייה (A)', 'Direct Selection — move nodes & handles (A)')}
                       className={`px-2 py-1 text-[11px] font-medium rounded-[3px] flex items-center gap-1 transition-colors whitespace-nowrap ${
                         outlineTool === 'moveNode'
                           ? 'bg-[#1473e6] text-white'
@@ -1214,12 +1216,12 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
                       }`}
                     >
                       <MousePointer2 className="w-3.5 h-3.5" />
-                      <span>נקודות (A)</span>
+                      <span>{tr('נקודות (A)', 'Nodes (A)')}</span>
                     </button>
                     <button
                       type="button"
                       onClick={() => setOutlineTool('addAnchor')}
-                      title="הוסף נקודת עיגון על קו המתאר (P)"
+                      title={tr('הוסף נקודת עיגון על קו המתאר (P)', 'Add Anchor Point on contour (P)')}
                       className={`px-2 py-1 text-[11px] font-medium rounded-[3px] flex items-center gap-1 transition-colors whitespace-nowrap ${
                         outlineTool === 'addAnchor'
                           ? 'bg-[#1473e6] text-white'
@@ -1227,12 +1229,12 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
                       }`}
                     >
                       <PlusCircle className="w-3.5 h-3.5" />
-                      <span>הוסף (P)</span>
+                      <span>{tr('הוסף (P)', 'Add (P)')}</span>
                     </button>
                     <button
                       type="button"
                       onClick={() => setOutlineTool('convertAnchor')}
-                      title="המר נקודת פינה ↔ עקומה חלקה (Shift+C)"
+                      title={tr('המר נקודת פינה ↔ עקומה חלקה (Shift+C)', 'Convert Anchor Point — corner ↔ smooth (Shift+C)')}
                       className={`px-2 py-1 text-[11px] font-medium rounded-[3px] flex items-center gap-1 transition-colors whitespace-nowrap ${
                         outlineTool === 'convertAnchor'
                           ? 'bg-[#1473e6] text-white'
@@ -1240,12 +1242,12 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
                       }`}
                     >
                       <CornerDownRight className="w-3.5 h-3.5" />
-                      <span>המר פינה</span>
+                      <span>{tr('המר פינה', 'Convert')}</span>
                     </button>
                     <button
                       type="button"
                       onClick={() => setOutlineTool('deleteAnchor')}
-                      title="מחק נקודות עיגון במברשת (Shift+E)"
+                      title={tr('מחק נקודות עיגון במברשת (Shift+E)', 'Erase Anchor Points brush (Shift+E)')}
                       className={`px-2 py-1 text-[11px] font-medium rounded-[3px] flex items-center gap-1 transition-colors whitespace-nowrap ${
                         outlineTool === 'deleteAnchor'
                           ? 'bg-red-600 text-white'
@@ -1253,12 +1255,12 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
                       }`}
                     >
                       <Eraser className="w-3.5 h-3.5" />
-                      <span>מחק נק׳</span>
+                      <span>{tr('מחק נק׳', 'Erase Pts')}</span>
                     </button>
                     <button
                       type="button"
                       onClick={() => setOutlineTool('toggle')}
-                      title="הסתר/הצג מסלול (K)"
+                      title={tr('הסתר/הצג מסלול (K)', 'Hide/show contour (K)')}
                       className={`px-2 py-1 text-[11px] font-medium rounded-[3px] flex items-center gap-1 transition-colors whitespace-nowrap ${
                         outlineTool === 'toggle'
                           ? 'bg-[#1473e6] text-white'
@@ -1266,12 +1268,12 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
                       }`}
                     >
                       <MousePointer className="w-3.5 h-3.5" />
-                      <span>הסתר צורה</span>
+                      <span>{tr('הסתר צורה', 'Toggle')}</span>
                     </button>
                     <button
                       type="button"
                       onClick={() => setOutlineTool('deleteContour')}
-                      title="מחק צורה/מסלול"
+                      title={tr('מחק צורה/מסלול', 'Delete contour/path')}
                       className={`px-2 py-1 text-[11px] font-medium rounded-[3px] flex items-center gap-1 transition-colors whitespace-nowrap ${
                         outlineTool === 'deleteContour'
                           ? 'bg-red-600 text-white'
@@ -1279,7 +1281,7 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
                       }`}
                     >
                       <Trash2 className="w-3.5 h-3.5" />
-                      <span>מחק צורה</span>
+                      <span>{tr('מחק צורה', 'Del Path')}</span>
                     </button>
                   </div>
 
@@ -1288,21 +1290,21 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
                       type="button"
                       disabled={contourHistory.length === 0}
                       onClick={handleUndoContours}
-                      title="בטל שינוי (Ctrl+Z)"
+                      title={tr('בטל שינוי (Ctrl+Z)', 'Undo (Ctrl+Z)')}
                       className="px-2 py-1 text-[11px] font-medium border border-zinc-300 bg-white hover:bg-zinc-50 text-zinc-800 rounded-[3px] flex items-center gap-1 disabled:opacity-35"
                     >
                       <Undo2 className="w-3 h-3" />
-                      <span>בטל</span>
+                      <span>{tr('בטל', 'Undo')}</span>
                     </button>
                     <button
                       type="button"
                       disabled={contourRedoHistory.length === 0}
                       onClick={handleRedoContours}
-                      title="בצע מחדש (Ctrl+Shift+Z)"
+                      title={tr('בצע מחדש (Ctrl+Shift+Z)', 'Redo (Ctrl+Shift+Z)')}
                       className="px-2 py-1 text-[11px] font-medium border border-zinc-300 bg-white hover:bg-zinc-50 text-zinc-800 rounded-[3px] flex items-center gap-1 disabled:opacity-35"
                     >
                       <Redo2 className="w-3 h-3" />
-                      <span>חזרה</span>
+                      <span>{tr('חזרה', 'Redo')}</span>
                     </button>
                   </div>
                 </div>
@@ -1313,7 +1315,7 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
                     <button
                       type="button"
                       onClick={() => applyContourTransform({ rotateDeg: -90 })}
-                      title="סובב 90° שמאלה"
+                      title={tr('סובב 90° שמאלה', 'Rotate 90° CCW')}
                       className="px-1.5 py-0.5 rounded-[3px] border border-zinc-200 hover:bg-zinc-100 flex items-center gap-0.5"
                     >
                       <RotateCcw className="w-3 h-3" />
@@ -1322,7 +1324,7 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
                     <button
                       type="button"
                       onClick={() => applyContourTransform({ rotateDeg: -5 })}
-                      title="סובב 5° שמאלה"
+                      title={tr('סובב 5° שמאלה', 'Rotate 5° CCW')}
                       className="px-1.5 py-0.5 rounded-[3px] border border-zinc-200 hover:bg-zinc-100 tabular-nums"
                     >
                       -5°
@@ -1330,7 +1332,7 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
                     <button
                       type="button"
                       onClick={() => applyContourTransform({ rotateDeg: 5 })}
-                      title="סובב 5° ימינה"
+                      title={tr('סובב 5° ימינה', 'Rotate 5° CW')}
                       className="px-1.5 py-0.5 rounded-[3px] border border-zinc-200 hover:bg-zinc-100 tabular-nums"
                     >
                       +5°
@@ -1338,7 +1340,7 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
                     <button
                       type="button"
                       onClick={() => applyContourTransform({ rotateDeg: 90 })}
-                      title="סובב 90° ימינה"
+                      title={tr('סובב 90° ימינה', 'Rotate 90° CW')}
                       className="px-1.5 py-0.5 rounded-[3px] border border-zinc-200 hover:bg-zinc-100 flex items-center gap-0.5"
                     >
                       <RotateCw className="w-3 h-3" />
@@ -1347,7 +1349,7 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
                     <button
                       type="button"
                       onClick={() => applyContourTransform({ flipH: true })}
-                      title="היפוך אופקי (מראה)"
+                      title={tr('היפוך אופקי (מראה)', 'Flip horizontally')}
                       className="p-1 rounded-[3px] border border-zinc-200 hover:bg-zinc-100"
                     >
                       <FlipHorizontal2 className="w-3.5 h-3.5" />
@@ -1355,7 +1357,7 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
                     <button
                       type="button"
                       onClick={() => applyContourTransform({ flipV: true })}
-                      title="היפוך אנכי"
+                      title={tr('היפוך אנכי', 'Flip vertically')}
                       className="p-1 rounded-[3px] border border-zinc-200 hover:bg-zinc-100"
                     >
                       <FlipVertical2 className="w-3.5 h-3.5" />
@@ -1363,7 +1365,7 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
                     <button
                       type="button"
                       onClick={() => applyContourTransform({ scaleX: 0.92, scaleY: 0.92 })}
-                      title="הקטן ב-8%"
+                      title={tr('הקטן ב-8%', 'Scale down 8%')}
                       className="p-1 rounded-[3px] border border-zinc-200 hover:bg-zinc-100"
                     >
                       <Minimize2 className="w-3 h-3" />
@@ -1371,7 +1373,7 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
                     <button
                       type="button"
                       onClick={() => applyContourTransform({ scaleX: 1.08, scaleY: 1.08 })}
-                      title="הגדל ב-8%"
+                      title={tr('הגדל ב-8%', 'Scale up 8%')}
                       className="p-1 rounded-[3px] border border-zinc-200 hover:bg-zinc-100"
                     >
                       <Maximize2 className="w-3 h-3" />
@@ -1382,19 +1384,19 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
                     <button
                       type="button"
                       onClick={handleSimplifyGlyphContours}
-                      title="פשט קווי מתאר והפחת נקודות מיותרות (Path → Simplify)"
+                      title={tr('פשט קווי מתאר והפחת נקודות מיותרות (Path → Simplify)', 'Simplify contours & reduce extra nodes (Path → Simplify)')}
                       className="px-2 py-0.5 rounded-[3px] border border-zinc-200 hover:bg-zinc-100 flex items-center gap-1 font-medium"
                     >
                       <Wand2 className="w-3 h-3 text-[#6cb0ff]" />
-                      <span>פשט נתיב</span>
+                      <span>{tr('פשט נתיב', 'Simplify')}</span>
                     </button>
                     <button
                       type="button"
                       onClick={() => onRemoveSmallContours(glyph.id)}
-                      title="נקה חלקיקים/נקודות רעש זעירים"
+                      title={tr('נקה חלקיקים/נקודות רעש זעירים', 'Remove tiny stray specks')}
                       className="px-2 py-0.5 rounded-[3px] border border-zinc-200 hover:bg-zinc-100"
                     >
-                      נקה לכלוך
+                      {tr('נקה לכלוך', 'Clean Specks')}
                     </button>
                   </div>
                 </div>
@@ -1407,7 +1409,7 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
                       onClick={() => setOutlineZoom((z) => Math.max(1, Number((z - 0.5).toFixed(1))))}
                       disabled={outlineZoom <= 1}
                       className="p-1 rounded hover:bg-zinc-100 disabled:opacity-35"
-                      title="הקטן תצוגה (Ctrl+-)"
+                      title={tr('הקטן תצוגה (Ctrl+-)', 'Zoom out (Ctrl+-)')}
                     >
                       <ZoomOut className="w-3.5 h-3.5 text-zinc-700" />
                     </button>
@@ -1419,7 +1421,7 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
                       onClick={() => setOutlineZoom((z) => Math.min(4, Number((z + 0.5).toFixed(1))))}
                       disabled={outlineZoom >= 4}
                       className="p-1 rounded hover:bg-zinc-100 disabled:opacity-35"
-                      title="הגדל תצוגה (Ctrl++)"
+                      title={tr('הגדל תצוגה (Ctrl++)', 'Zoom in (Ctrl++)')}
                     >
                       <ZoomIn className="w-3.5 h-3.5 text-zinc-700" />
                     </button>
@@ -1429,7 +1431,7 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
                         onClick={() => setOutlineZoom(1)}
                         className="text-[11px] text-[#6cb0ff] hover:underline px-1"
                       >
-                        אפס זום
+                        {tr('אפס זום', 'Reset')}
                       </button>
                     )}
                   </div>
@@ -1438,7 +1440,7 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
                     <button
                       type="button"
                       onClick={() => setShowGrid((v) => !v)}
-                      title="הצג/הסתר רשת"
+                      title={tr('הצג/הסתר רשת', 'Show/hide grid')}
                       className={`px-2 py-0.5 rounded-[3px] border text-[11px] font-medium flex items-center gap-1 ${
                         showGrid
                           ? 'border-[#2680eb] bg-blue-50 text-[#1D4ED8]'
@@ -1446,19 +1448,19 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
                       }`}
                     >
                       <Grid3X3 className="w-3 h-3" />
-                      <span>רשת</span>
+                      <span>{tr('רשת', 'Grid')}</span>
                     </button>
                     <button
                       type="button"
                       onClick={() => setSnapToGrid((v) => !v)}
-                      title="הצמד נקודות והזזות לרשת"
+                      title={tr('הצמד נקודות והזזות לרשת', 'Snap nodes to grid')}
                       className={`px-2 py-0.5 rounded-[3px] border text-[11px] font-medium ${
                         snapToGrid
                           ? 'border-[#2680eb] bg-blue-50 text-[#1D4ED8]'
                           : 'border-zinc-200 bg-white text-zinc-600'
                       }`}
                     >
-                      הצמדה
+                      {tr('הצמדה', 'Snap')}
                     </button>
                     <button
                       type="button"
@@ -1469,16 +1471,16 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
                           : 'border-zinc-200 bg-white text-zinc-600'
                       }`}
                     >
-                      {showHandles ? 'ידיות: פעיל' : 'הצג ידיות'}
+                      {showHandles ? tr('ידיות: פעיל', 'Handles: On') : tr('הצג ידיות', 'Show Handles')}
                     </button>
                   </div>
                 </div>
 
                 {outlineTool === 'deleteAnchor' && (
                   <div className="bg-red-50/80 border border-red-200 rounded-lg px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs text-red-950">
-                    <span>לחץ או גרור על נקודות בסיס להסרה ({editableNodes.length} נקודות)</span>
+                    <span>{tr(`לחץ או גרור על נקודות בסיס להסרה (${editableNodes.length} נקודות)`, `Click or drag over anchor points to remove (${editableNodes.length} nodes)`)}</span>
                     <label className="flex items-center gap-2">
-                      <span>רדיוס מחק:</span>
+                      <span>{tr('רדיוס מחק:', 'Brush radius:')}</span>
                       <input
                         type="range"
                         min={2}
@@ -1782,17 +1784,17 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
                   <div className="pointer-events-none absolute bottom-2 left-3 right-3 text-[11px] text-zinc-600 bg-white/90 px-2.5 py-1 rounded border border-zinc-200/80">
                     {splitGuideActive
                       ? manualSplitAxis === 'horizontal'
-                        ? 'לחץ על האות במיקום הגובה שבו תרצה לפצל למעלה ולמטה'
-                        : 'לחץ על האות במקום שבו תרצה להפריד בין ימין לשמאל'
+                        ? tr('לחץ על האות במיקום הגובה שבו תרצה לפצל למעלה ולמטה', 'Click the glyph at the height where you want to split top and bottom')
+                        : tr('לחץ על האות במקום שבו תרצה להפריד בין ימין לשמאל', 'Click the glyph where you want to split left and right')
                       : outlineTool === 'moveNode'
-                      ? 'גרור נקודה או ידית עקומה · מקשי חצים להזזה מדויקת · Ctrl+Z לביטול'
+                      ? tr('גרור נקודה או ידית עקומה · מקשי חצים להזזה מדויקת · Ctrl+Z לביטול', 'Drag a node or Bezier handle · Arrow keys to nudge · Ctrl+Z to undo')
                       : outlineTool === 'addAnchor'
-                      ? 'לחץ על הקו הכחול כדי להוסיף נקודה חדשה'
+                      ? tr('לחץ על הקו הכחול כדי להוסיף נקודה חדשה', 'Click on the blue contour to add a new anchor point')
                       : outlineTool === 'deleteContour'
-                      ? 'לחץ על צורה כדי למחוק אותה'
+                      ? tr('לחץ על צורה כדי למחוק אותה', 'Click a contour to delete it')
                       : outlineTool === 'deleteAnchor'
-                      ? 'לחץ או גרור על נקודות מיותרות כדי למחוק אותן'
-                      : 'לחץ על צורה כדי להסתיר או להחזיר אותה'}
+                      ? tr('לחץ או גרור על נקודות מיותרות כדי למחוק אותן', 'Click or drag over extra points to remove them')
+                      : tr('לחץ על צורה כדי להסתיר או להחזיר אותה', 'Click a contour to hide or restore it')}
                   </div>
                 </div>
 
@@ -1801,7 +1803,7 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
                   <div className="bg-white border border-blue-200 rounded-lg p-2.5 flex flex-wrap items-center justify-between gap-2 text-xs shadow-2xs">
                     <div className="flex items-center gap-2 font-mono tabular-nums text-zinc-800">
                       <span className="font-sans font-semibold text-[#1D4ED8]">
-                        נקודה #{selectedNodeObj.anchorIndex + 1}
+                        {tr(`נקודה #${selectedNodeObj.anchorIndex + 1}`, `Node #${selectedNodeObj.anchorIndex + 1}`)}
                       </span>
                       <span>
                         X:{selectedNodeObj.x.toFixed(1)} Y:{selectedNodeObj.y.toFixed(1)}
@@ -1813,7 +1815,7 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
                         type="button"
                         onClick={() => nudgeSelectedAnchor(-0.75, 0)}
                         className="p-1 rounded border border-zinc-200 hover:bg-zinc-100"
-                        title="הזז שמאלה"
+                        title={tr('הזז שמאלה', 'Nudge left')}
                       >
                         <ArrowLeft className="w-3.5 h-3.5" />
                       </button>
@@ -1821,7 +1823,7 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
                         type="button"
                         onClick={() => nudgeSelectedAnchor(0, -0.75)}
                         className="p-1 rounded border border-zinc-200 hover:bg-zinc-100"
-                        title="הזז למעלה"
+                        title={tr('הזז למעלה', 'Nudge up')}
                       >
                         <ArrowUp className="w-3.5 h-3.5" />
                       </button>
@@ -1829,7 +1831,7 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
                         type="button"
                         onClick={() => nudgeSelectedAnchor(0, 0.75)}
                         className="p-1 rounded border border-zinc-200 hover:bg-zinc-100"
-                        title="הזז למטה"
+                        title={tr('הזז למטה', 'Nudge down')}
                       >
                         <ArrowDown className="w-3.5 h-3.5" />
                       </button>
@@ -1837,7 +1839,7 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
                         type="button"
                         onClick={() => nudgeSelectedAnchor(0.75, 0)}
                         className="p-1 rounded border border-zinc-200 hover:bg-zinc-100"
-                        title="הזז ימינה"
+                        title={tr('הזז ימינה', 'Nudge right')}
                       >
                         <ArrowRight className="w-3.5 h-3.5" />
                       </button>
@@ -1855,14 +1857,14 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
                           pushContourUndoAndApply(next);
                         }}
                         className="px-2 py-1 text-[11px] font-medium border border-zinc-300 bg-zinc-50 hover:bg-zinc-100 rounded flex items-center gap-1"
-                        title="הפוך פינה חדה לקימור בזייה או להיפך"
+                        title={tr('הפוך פינה חדה לקימור בזייה או להיפך', 'Toggle corner vs Bezier curve')}
                       >
                         <Spline className="w-3 h-3 text-[#2563EB]" />
                         <span>
                           {selectedNodeObj.inSegmentType === 'C' ||
                           selectedNodeObj.outSegmentType === 'C'
-                            ? 'המר לפינה חדה'
-                            : 'המר לעקומת בזייה'}
+                            ? tr('המר לפינה חדה', 'Convert to corner')
+                            : tr('המר לעקומת בזייה', 'Convert to curve')}
                         </span>
                       </button>
                       <button
@@ -1879,7 +1881,7 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
                         className="px-2 py-1 text-[11px] font-medium border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 rounded flex items-center gap-1"
                       >
                         <Trash2 className="w-3 h-3" />
-                        <span>מחק נקודה</span>
+                        <span>{tr('מחק נקודה', 'Delete Node')}</span>
                       </button>
                     </div>
                   </div>
@@ -1888,7 +1890,7 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
                 {splitGuideActive && (
                   <div className="bg-amber-50 border border-amber-200 rounded-lg p-3 space-y-2.5">
                     <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-amber-950 font-medium">
-                      <span>כיוון וכוונון קו הפיצול האדום</span>
+                      <span>{tr('כיוון וכוונון קו הפיצול האדום', 'Red split line direction & position')}</span>
                       <div className="flex items-center gap-1 p-0.5 bg-white border border-amber-200 rounded-md">
                         <button
                           type="button"
@@ -1902,7 +1904,7 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
                               : 'text-amber-900 hover:bg-amber-50'
                           }`}
                         >
-                          ימין ↔ שמאל (|)
+                          {tr('ימין ↔ שמאל (|)', 'Left ↔ Right (|)')}
                         </button>
                         <button
                           type="button"
@@ -1916,7 +1918,7 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
                               : 'text-amber-900 hover:bg-amber-50'
                           }`}
                         >
-                          למעלה ↕ למטה (—)
+                          {tr('למעלה ↕ למטה (—)', 'Top ↕ Bottom (—)')}
                         </button>
                       </div>
                     </div>
@@ -1931,7 +1933,7 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
                         onChange={(e) => setManualSplitRatio(Number(e.target.value))}
                         className="flex-1 accent-amber-600"
                       />
-                      <span className="font-mono tabular-nums text-xs text-amber-950 w-10 text-left">
+                      <span className="font-mono tabular-nums text-xs text-amber-950 w-10 text-start">
                         {Math.round(manualSplitRatio * 100)}%
                       </span>
                     </div>
@@ -1944,7 +1946,7 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
                         className="py-1 px-2 text-[11px] font-medium bg-white hover:bg-amber-100 border border-amber-200 text-amber-950 rounded flex items-center justify-center gap-1 disabled:opacity-40"
                       >
                         <ArrowUp className="w-3 h-3" />
-                        <span>למעלה</span>
+                        <span>{tr('למעלה', 'Top')}</span>
                       </button>
                       <button
                         type="button"
@@ -1953,7 +1955,7 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
                         className="py-1 px-2 text-[11px] font-medium bg-white hover:bg-amber-100 border border-amber-200 text-amber-950 rounded flex items-center justify-center gap-1 disabled:opacity-40"
                       >
                         <ArrowDown className="w-3 h-3" />
-                        <span>למטה</span>
+                        <span>{tr('למטה', 'Bottom')}</span>
                       </button>
                       <button
                         type="button"
@@ -1962,7 +1964,7 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
                         className="py-1 px-2 text-[11px] font-medium bg-white hover:bg-amber-100 border border-amber-200 text-amber-950 rounded flex items-center justify-center gap-1 disabled:opacity-40"
                       >
                         <ArrowRight className="w-3 h-3" />
-                        <span>ימין</span>
+                        <span>{tr('ימין', 'Right')}</span>
                       </button>
                       <button
                         type="button"
@@ -1971,7 +1973,7 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
                         className="py-1 px-2 text-[11px] font-medium bg-white hover:bg-amber-100 border border-amber-200 text-amber-950 rounded flex items-center justify-center gap-1 disabled:opacity-40"
                       >
                         <ArrowLeft className="w-3 h-3" />
-                        <span>שמאל</span>
+                        <span>{tr('שמאל', 'Left')}</span>
                       </button>
                     </div>
 
@@ -1981,14 +1983,14 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
                         onClick={() => onSplitGlyph(glyph.id, manualSplitRatio, manualSplitAxis)}
                         className="flex-1 py-1.5 text-xs font-semibold bg-amber-600 hover:bg-amber-700 text-white rounded-md"
                       >
-                        בצע פיצול לשתי אותיות בקו המסומן
+                        {tr('בצע פיצול לשתי אותיות בקו המסומן', 'Split glyph along the marked line')}
                       </button>
                       <button
                         type="button"
                         onClick={() => setOutlineTool('moveNode')}
                         className="px-3 py-1.5 text-xs border border-amber-300 text-amber-900 rounded-md hover:bg-amber-100/70"
                       >
-                        ביטול
+                        {tr('ביטול', 'Cancel')}
                       </button>
                     </div>
                   </div>
@@ -2000,13 +2002,13 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
               <div className="w-full max-w-[540px] space-y-2.5">
                 {/* Neighbor Context Selector */}
                 <div className="flex flex-wrap items-center justify-between gap-2 bg-white border border-zinc-200 rounded-lg px-3 py-2 text-xs">
-                  <span className="font-medium text-zinc-700">בדיקה בין אותיות סמוכות:</span>
+                  <span className="font-medium text-zinc-700">{tr('בדיקה בין אותיות סמוכות:', 'Neighbor context test:')}</span>
                   <div className="flex items-center gap-1.5">
                     <input
                       type="text"
                       value={contextSampleText}
                       onChange={(e) => setContextSampleText(e.target.value)}
-                      placeholder={`דוגמה: מה (לפני ואחרי ${glyph.char})`}
+                      placeholder={tr(`דוגמה: מה (לפני ואחרי ${glyph.char})`, `e.g. AB (around ${glyph.char})`)}
                       maxLength={8}
                       className="px-2 py-1 text-xs border border-zinc-200 rounded w-44 focus:outline-none focus:border-[#2563EB]"
                     />
@@ -2017,7 +2019,7 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
                         className="px-2.5 py-1 text-[11px] font-medium bg-blue-50 hover:bg-blue-100 text-[#1D4ED8] border border-blue-200 rounded flex items-center gap-1 whitespace-nowrap"
                       >
                         <MoveHorizontal className="w-3 h-3" />
-                        <span>אזן מרווחים אופטית</span>
+                        <span>{tr('אזן מרווחים אופטית', 'Auto Optical Space')}</span>
                       </button>
                     )}
                   </div>
@@ -2054,7 +2056,7 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
                       strokeDasharray="10 8"
                     />
                     <text x={metricsViewMinX + 14} y={-896} fontSize="28" fill="#2563EB">
-                      Ascender (880) — ל׳
+                      {tr('Ascender (880) — ל׳', 'Ascender (880) — l / ל')}
                     </text>
 
                     {/* Cap-Height */}
@@ -2074,7 +2076,7 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
                       fontSize="28"
                       fill="#1D4ED8"
                     >
-                      גג השורה ({activeSmooth.targetCapHeight}) — י׳ מתחילה מכאן
+                      {tr(`גג השורה (${activeSmooth.targetCapHeight}) — י׳ מתחילה מכאן`, `Cap-Height (${activeSmooth.targetCapHeight})`)}
                     </text>
 
                     {/* Baseline 0 */}
@@ -2087,7 +2089,7 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
                       strokeWidth={5.5}
                     />
                     <text x={metricsViewMinX + 14} y={36} fontSize="28" fill="#15803D">
-                      Baseline (0) — קו השורה
+                      {tr('Baseline (0) — קו השורה', 'Baseline (0)')}
                     </text>
 
                     {/* Descender -220 -> +220 */}
@@ -2101,7 +2103,7 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
                       strokeDasharray="10 8"
                     />
                     <text x={metricsViewMinX + 14} y={258} fontSize="28" fill="#DC2626">
-                      Descender (-220) — ק׳ ך׳ ן׳ ף׳ ץ׳
+                      {tr('Descender (-220) — ק׳ ך׳ ן׳ ף׳ ץ׳', 'Descender (-220) — p / q / ק / ך')}
                     </text>
 
                     {/* Visual Left Neighbor Ghost Glyph */}
@@ -2235,7 +2237,7 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
                         fontWeight="bold"
                         fill="#1D4ED8"
                       >
-                        שמאל: {Math.round(glyph.leftSideBearing)}
+                        {tr('שמאל:', 'LSB:')} {Math.round(glyph.leftSideBearing)}
                       </text>
                     </g>
 
@@ -2275,14 +2277,17 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
                         fontWeight="bold"
                         fill="#1D4ED8"
                       >
-                        ימין: {effectiveRightSideBearing}
+                        {tr('ימין:', 'RSB:')} {effectiveRightSideBearing}
                       </text>
                     </g>
                   </svg>
                 </div>
 
                 <p className="text-xs text-zinc-600 text-center">
-                  גרור את גוף האות להזזתה בגובה ובמיקום, או גרור את הקווים הכחולים בצדדים לקביעת הרווח מימין ומשמאל.
+                  {tr(
+                    'גרור את גוף האות להזזתה בגובה ובמיקום, או גרור את הקווים הכחולים בצדדים לקביעת הרווח מימין ומשמאל.',
+                    'Drag the glyph body to move its position/height, or drag the blue side walls to set left and right bearings.'
+                  )}
                 </p>
               </div>
             )}
@@ -2294,7 +2299,7 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
                     {isRasterGlyph && glyph.rasterDataUrl ? (
                       <img
                         src={glyph.rasterDataUrl}
-                        alt="תמונת אות חתוכה"
+                        alt={tr('תמונת אות חתוכה', 'Cropped glyph image')}
                         className="w-full h-full object-contain"
                       />
                     ) : (
@@ -2310,7 +2315,7 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
                   >
                     <img
                       src={glyph.rawPreviewDataUrl || glyph.previewDataUrl}
-                      alt="מקור לפני ניקוי"
+                      alt={tr('מקור לפני ניקוי', 'Source before cleanup')}
                       className="w-full h-full object-contain"
                     />
                   </div>
@@ -2321,16 +2326,16 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
                   />
 
                   <span className="absolute top-2.5 left-2.5 text-[11px] font-medium bg-white/90 px-2 py-0.5 rounded border border-zinc-200 text-zinc-700">
-                    מקור מטושטש
+                    {tr('מקור מטושטש', 'Raw Source')}
                   </span>
                   <span className="absolute top-2.5 right-2.5 text-[11px] font-medium bg-white/90 px-2 py-0.5 rounded border border-zinc-200 text-[#1D4ED8]">
-                    {isRasterGlyph ? 'תמונה מקורית' : 'וקטור מוחלק'}
+                    {isRasterGlyph ? tr('תמונה מקורית', 'Original Image') : tr('וקטור מוחלק', 'Smooth Vector')}
                   </span>
                 </div>
 
                 <label className="block space-y-1">
                   <div className="flex justify-between text-xs text-zinc-600">
-                    <span>גרור להשוואה בין המקור המטושטש לווקטור הנקי</span>
+                    <span>{tr('גרור להשוואה בין המקור המטושטש לווקטור הנקי', 'Drag to compare the raw source against the clean vector')}</span>
                     <span className="font-mono tabular-nums">{splitPercent}%</span>
                   </div>
                   <input
@@ -2365,7 +2370,7 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
                   />
                 </svg>
                 <div className="absolute bottom-3 left-3 right-3 flex items-center justify-between text-[11px] text-zinc-600">
-                  <span>אדום מקווקו = קו גולמי רועד · כחול = קו מוחלק ללא גבשושים</span>
+                  <span>{tr('אדום מקווקו = קו גולמי רועד · כחול = קו מוחלק ללא גבשושים', 'Red dashed = raw contour · Blue = smoothed contour')}</span>
                 </div>
               </div>
             )}
@@ -2377,7 +2382,10 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
               <div className="px-3 py-2 bg-amber-50 border border-amber-200 rounded-lg text-xs text-amber-900 flex items-center gap-2">
                 <AlertTriangle className="w-4 h-4 shrink-0 text-amber-600" />
                 <span>
-                  זוהתה הצטלבות עצמית בקונטור ({glyph.selfIntersectionCount || 1}). הפעל החלקה או הזז נקודה חופפת.
+                  {tr(
+                    `זוהתה הצטלבות עצמית בקונטור (${glyph.selfIntersectionCount || 1}). הפעל החלקה או הזז נקודה חופפת.`,
+                    `Contour self-intersection detected (${glyph.selfIntersectionCount || 1}). Apply smoothing or move overlapping node.`
+                  )}
                 </span>
               </div>
             )}
@@ -2386,7 +2394,7 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
             <div className="space-y-2.5">
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1">
-                  <span className="text-xs text-zinc-600 block">תו משויך</span>
+                  <span className="text-xs text-zinc-600 block">{tr('תו משויך', 'Assigned char')}</span>
                   <div className="flex items-center gap-1.5">
                     <input
                       type="text"
@@ -2407,15 +2415,15 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
                       type="button"
                       onClick={() => setShowCharPicker(true)}
                       className="px-2 py-2 text-xs font-medium border border-zinc-200 bg-zinc-50 hover:bg-zinc-100 rounded-lg text-zinc-800 flex items-center gap-1 shrink-0"
-                      title="בחר מתוך טבלת אותיות, ניקוד וטעמי המקרא"
+                      title={tr('בחר מתוך טבלת אותיות, ניקוד וטעמי המקרא', 'Pick from letters, Niqqud & Ta\'amim table')}
                     >
                       <Grid className="w-3.5 h-3.5 text-amber-600" />
-                      <span>טבלה</span>
+                      <span>{tr('טבלה', 'Table')}</span>
                     </button>
                   </div>
                 </div>
                 <label className="block space-y-1">
-                  <span className="text-xs text-zinc-600">כלול בפונט</span>
+                  <span className="text-xs text-zinc-600">{tr('כלול בפונט', 'Include in font')}</span>
                   <button
                     type="button"
                     onClick={() => onUpdateGlyph(glyph.id, { enabled: !glyph.enabled })}
@@ -2425,7 +2433,7 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
                         : 'border-zinc-200 bg-zinc-50 text-zinc-600'
                     }`}
                   >
-                    {glyph.enabled ? 'פעיל בפונט' : 'מוחרג מייצוא'}
+                    {glyph.enabled ? tr('פעיל בפונט', 'Enabled') : tr('מוחרג מייצוא', 'Excluded')}
                   </button>
                 </label>
               </div>
@@ -2438,7 +2446,7 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
                     className="px-3 py-2 text-xs font-medium bg-[#2563EB] hover:bg-[#1D4ED8] text-white rounded-lg transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap"
                   >
                     <Sparkles className="w-3.5 h-3.5" />
-                    <span>החלק ומרק אות זו</span>
+                    <span>{tr('החלק ומרק אות זו', 'Polish & Smooth')}</span>
                   </button>
                   <button
                     type="button"
@@ -2446,7 +2454,7 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
                     className="px-3 py-2 text-xs font-medium border border-zinc-300 bg-white hover:bg-zinc-50 text-zinc-800 rounded-lg transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap"
                   >
                     <Trash2 className="w-3.5 h-3.5 text-zinc-500" />
-                    <span>נקה כתמים זעירים</span>
+                    <span>{tr('נקה כתמים זעירים', 'Clean Specks')}</span>
                   </button>
                 </div>
               )}
@@ -2472,7 +2480,7 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
                   }`}
                 >
                   <Scissors className="w-3.5 h-3.5" />
-                  <span>{splitGuideActive && !isRasterGlyph ? 'חתוך בקו האדום' : 'פצל עם קו ידני'}</span>
+                  <span>{splitGuideActive && !isRasterGlyph ? tr('חתוך בקו האדום', 'Cut at red line') : tr('פצל עם קו ידני', 'Manual split line')}</span>
                 </button>
                 <button
                   type="button"
@@ -2481,7 +2489,7 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
                   className="px-2.5 py-2 text-xs font-medium border border-zinc-300 bg-white hover:bg-zinc-50 text-zinc-800 rounded-lg transition-colors flex items-center justify-center gap-1.5 disabled:opacity-40 whitespace-nowrap"
                 >
                   <Merge className="w-3.5 h-3.5 text-zinc-500" />
-                  <span>אחד עם האות הבאה</span>
+                  <span>{tr('אחד עם האות הבאה', 'Merge with next')}</span>
                 </button>
               </div>
 
@@ -2492,40 +2500,40 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
                     disabled={glyph.bbox.height < 8}
                     onClick={() => onSplitGlyph(glyph.id, undefined, 'horizontal', 'top')}
                     className="py-1.5 px-1.5 text-[11px] font-medium border border-amber-200 bg-amber-50/50 hover:bg-amber-100/70 text-amber-950 rounded-lg flex items-center justify-center gap-1 disabled:opacity-40"
-                    title="פיצול מהיר מהחלק העליון"
+                    title={tr('פיצול מהיר מהחלק העליון', 'Quick split from top')}
                   >
                     <ArrowUp className="w-3 h-3" />
-                    <span>למעלה</span>
+                    <span>{tr('למעלה', 'Top')}</span>
                   </button>
                   <button
                     type="button"
                     disabled={glyph.bbox.height < 8}
                     onClick={() => onSplitGlyph(glyph.id, undefined, 'horizontal', 'bottom')}
                     className="py-1.5 px-1.5 text-[11px] font-medium border border-amber-200 bg-amber-50/50 hover:bg-amber-100/70 text-amber-950 rounded-lg flex items-center justify-center gap-1 disabled:opacity-40"
-                    title="פיצול מהיר מהחלק התחתון"
+                    title={tr('פיצול מהיר מהחלק התחתון', 'Quick split from bottom')}
                   >
                     <ArrowDown className="w-3 h-3" />
-                    <span>למטה</span>
+                    <span>{tr('למטה', 'Bottom')}</span>
                   </button>
                   <button
                     type="button"
                     disabled={glyph.bbox.width < 8}
                     onClick={() => onSplitGlyph(glyph.id, undefined, 'vertical', 'right')}
                     className="py-1.5 px-1.5 text-[11px] font-medium border border-amber-200 bg-amber-50/50 hover:bg-amber-100/70 text-amber-950 rounded-lg flex items-center justify-center gap-1 disabled:opacity-40"
-                    title="פיצול מהיר מהצד הימני"
+                    title={tr('פיצול מהיר מהצד הימני', 'Quick split from right')}
                   >
                     <ArrowRight className="w-3 h-3" />
-                    <span>ימין</span>
+                    <span>{tr('ימין', 'Right')}</span>
                   </button>
                   <button
                     type="button"
                     disabled={glyph.bbox.width < 8}
                     onClick={() => onSplitGlyph(glyph.id, undefined, 'vertical', 'left')}
                     className="py-1.5 px-1.5 text-[11px] font-medium border border-amber-200 bg-amber-50/50 hover:bg-amber-100/70 text-amber-950 rounded-lg flex items-center justify-center gap-1 disabled:opacity-40"
-                    title="פיצול מהיר מהצד השמאלי"
+                    title={tr('פיצול מהיר מהצד השמאלי', 'Quick split from left')}
                   >
                     <ArrowLeft className="w-3 h-3" />
-                    <span>שמאל</span>
+                    <span>{tr('שמאל', 'Left')}</span>
                   </button>
                 </div>
               )}
@@ -2536,7 +2544,7 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
                 className="w-full py-1.5 px-3 text-xs font-medium border border-red-200 bg-red-50/60 hover:bg-red-100/70 text-red-700 rounded-lg transition-colors flex items-center justify-center gap-1.5"
               >
                 <Trash2 className="w-3.5 h-3.5" />
-                <span>מחק גליף מהפונט לצמיתות</span>
+                <span>{tr('מחק גליף מהפונט לצמיתות', 'Permanently delete glyph')}</span>
               </button>
             </div>
 
@@ -2547,7 +2555,7 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
               <div className="flex items-center justify-between">
                 <h3 className="text-xs font-semibold text-zinc-900 flex items-center gap-1.5">
                   <AlignVerticalJustifyCenter className="w-3.5 h-3.5 text-zinc-500" />
-                  <span>מיקום מדויק, גובה ורווחי צד</span>
+                  <span>{tr('מיקום מדויק, גובה ורווחי צד', 'Position, height & bearings')}</span>
                 </h3>
                 <button
                   type="button"
@@ -2557,7 +2565,7 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
                   }}
                   className="text-[11px] text-[#2563EB] hover:underline"
                 >
-                  אפס גובה
+                  {tr('אפס גובה', 'Reset Y')}
                 </button>
               </div>
 
@@ -2572,7 +2580,7 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
                   }}
                   className="px-2 py-1.5 text-[11px] font-medium border border-zinc-200 hover:border-[#2563EB] hover:bg-blue-50/40 rounded-lg text-zinc-800 text-center"
                 >
-                  תלוי מלמעלה (י׳)
+                  {tr('תלוי מלמעלה (י׳)', 'Top hanging (י)')}
                 </button>
                 <button
                   type="button"
@@ -2584,7 +2592,7 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
                   }}
                   className="px-2 py-1.5 text-[11px] font-medium border border-zinc-200 hover:border-[#2563EB] hover:bg-blue-50/40 rounded-lg text-zinc-800 text-center"
                 >
-                  יושב על השורה
+                  {tr('יושב על השורה', 'On baseline')}
                 </button>
                 <button
                   type="button"
@@ -2596,7 +2604,7 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
                   }}
                   className="px-2 py-1.5 text-[11px] font-medium border border-zinc-200 hover:border-[#2563EB] hover:bg-blue-50/40 rounded-lg text-zinc-800 text-center"
                 >
-                  יורד למטה (ק׳ / ך׳)
+                  {tr('יורד למטה (ק׳ / ך׳)', 'Descender (ק / ך)')}
                 </button>
               </div>
 
@@ -2604,7 +2612,7 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
               <div className="border border-zinc-200 rounded-lg p-2.5 bg-zinc-50/70 space-y-2">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-medium text-zinc-800">
-                    הזזה חופשית (למעלה / למטה / ימין / שמאל)
+                    {tr('הזזה חופשית (למעלה / למטה / ימין / שמאל)', '4-way nudge (Up / Down / Left / Right)')}
                   </span>
                   <div className="flex items-center gap-0.5 bg-zinc-200/70 p-0.5 rounded-md">
                     {[1, 10, 30].map((s) => (
@@ -2634,7 +2642,7 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
                       });
                       setCanvasMode('metrics');
                     }}
-                    title="הזז למעלה"
+                    title={tr('הזז למעלה', 'Nudge up')}
                     className="py-1.5 rounded border border-zinc-300 bg-white hover:bg-blue-50 hover:border-[#2563EB] text-zinc-800 flex items-center justify-center transition-colors"
                   >
                     <ArrowUp className="w-3.5 h-3.5" />
@@ -2653,7 +2661,7 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
                       });
                       setCanvasMode('metrics');
                     }}
-                    title="הזז שמאלה"
+                    title={tr('הזז שמאלה', 'Nudge left')}
                     className="py-1.5 rounded border border-zinc-300 bg-white hover:bg-blue-50 hover:border-[#2563EB] text-zinc-800 flex items-center justify-center transition-colors"
                   >
                     <ArrowLeft className="w-3.5 h-3.5" />
@@ -2664,7 +2672,7 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
                       onUpdateGlyph(glyph.id, { verticalOffset: 0 });
                       setCanvasMode('metrics');
                     }}
-                    title="אפס גובה בשורה"
+                    title={tr('אפס גובה בשורה', 'Reset height to baseline')}
                     className="py-1.5 rounded border border-zinc-200 bg-zinc-100 hover:bg-zinc-200 text-zinc-700 flex items-center justify-center transition-colors"
                   >
                     <RotateCcw className="w-3 h-3" />
@@ -2681,7 +2689,7 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
                       });
                       setCanvasMode('metrics');
                     }}
-                    title="הזז ימינה"
+                    title={tr('הזז ימינה', 'Nudge right')}
                     className="py-1.5 rounded border border-zinc-300 bg-white hover:bg-blue-50 hover:border-[#2563EB] text-zinc-800 flex items-center justify-center transition-colors"
                   >
                     <ArrowRight className="w-3.5 h-3.5" />
@@ -2696,7 +2704,7 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
                       });
                       setCanvasMode('metrics');
                     }}
-                    title="הזז למטה"
+                    title={tr('הזז למטה', 'Nudge down')}
                     className="py-1.5 rounded border border-zinc-300 bg-white hover:bg-blue-50 hover:border-[#2563EB] text-zinc-800 flex items-center justify-center transition-colors"
                   >
                     <ArrowDown className="w-3.5 h-3.5" />
@@ -2709,7 +2717,7 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
               <div className="space-y-2 border border-zinc-200 rounded-lg p-2.5 bg-zinc-50/70">
                 <div className="space-y-1">
                   <div className="flex items-center justify-between text-xs gap-1">
-                    <span className="font-medium text-zinc-800">רווח מימין לאות (RSB)</span>
+                    <span className="font-medium text-zinc-800">{tr('רווח מימין לאות (RSB)', 'Right side bearing (RSB)')}</span>
                     <div className="flex items-center gap-1">
                       <button
                         type="button"
@@ -2739,7 +2747,7 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
                         }}
                         dir="ltr"
                         className="w-14 px-1 py-0.5 rounded border border-zinc-200 bg-white text-center font-mono tabular-nums text-xs text-zinc-900 focus:outline-none focus:border-[#2563EB]"
-                        aria-label="רווח מימין לאות"
+                        aria-label={tr('רווח מימין לאות', 'Right side bearing')}
                       />
                       <button
                         type="button"
@@ -2771,7 +2779,7 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
 
                 <div className="space-y-1">
                   <div className="flex items-center justify-between text-xs gap-1">
-                    <span className="font-medium text-zinc-800">רווח משמאל לאות (LSB)</span>
+                    <span className="font-medium text-zinc-800">{tr('רווח משמאל לאות (LSB)', 'Left side bearing (LSB)')}</span>
                     <div className="flex items-center gap-1">
                       <button
                         type="button"
@@ -2801,7 +2809,7 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
                         }}
                         dir="ltr"
                         className="w-14 px-1 py-0.5 rounded border border-zinc-200 bg-white text-center font-mono tabular-nums text-xs text-zinc-900 focus:outline-none focus:border-[#2563EB]"
-                        aria-label="רווח משמאל לאות"
+                        aria-label={tr('רווח משמאל לאות', 'Left side bearing')}
                       />
                       <button
                         type="button"
@@ -2834,7 +2842,7 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
 
               <div className="space-y-1.5 border border-zinc-200 rounded-lg p-2.5 bg-zinc-50/70">
                 <div className="flex items-center justify-between text-xs">
-                  <span className="font-medium text-zinc-800">גודל אות זו</span>
+                  <span className="font-medium text-zinc-800">{tr('גודל אות זו', 'Glyph scale')}</span>
                   <div className="flex items-center gap-1.5">
                     <button
                       type="button"
@@ -2870,9 +2878,9 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
                           onUpdateGlyph(glyph.id, { scalePercent: 100 });
                           setCanvasMode('metrics');
                         }}
-                        className="text-[11px] text-[#2563EB] hover:underline mr-1"
+                        className="text-[11px] text-[#2563EB] hover:underline ms-1"
                       >
-                        אפס
+                        {tr('אפס', 'Reset')}
                       </button>
                     )}
                   </div>
@@ -2893,7 +2901,7 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
 
               <div className="space-y-1">
                 <div className="flex items-center justify-between text-xs gap-1">
-                  <span className="text-zinc-600">היסט אנכי בשורה (גובה)</span>
+                  <span className="text-zinc-600">{tr('היסט אנכי בשורה (גובה)', 'Vertical offset (baseline)')}</span>
                   <input
                     type="number"
                     min={-600}
@@ -2910,7 +2918,7 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
                     }}
                     dir="ltr"
                     className="w-16 px-1 py-0.5 rounded border border-zinc-200 bg-white text-center font-mono tabular-nums text-xs text-zinc-900 focus:outline-none focus:border-[#2563EB]"
-                    aria-label="היסט אנכי בשורה"
+                    aria-label={tr('היסט אנכי בשורה', 'Vertical offset')}
                   />
                 </div>
                 <input
@@ -2941,7 +2949,7 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
               >
                 <span className="flex items-center gap-1.5">
                   <SlidersHorizontal className="w-3.5 h-3.5 text-zinc-500" />
-                  <span>החלקה מתקדמת וצורות פנימיות ({glyph.contours.length})</span>
+                  <span>{tr(`החלקה מתקדמת וצורות פנימיות (${glyph.contours.length})`, `Advanced smoothing & contours (${glyph.contours.length})`)}</span>
                 </span>
                 <ChevronDown
                   className={`w-4 h-4 text-zinc-500 transition-transform ${
@@ -2953,20 +2961,20 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
               {showAdvancedSmooth && (
                 <div className="space-y-3 pt-1">
                   <div className="flex items-center justify-between">
-                    <span className="text-xs font-medium text-zinc-800">כוונון החלקה לאות זו</span>
+                    <span className="text-xs font-medium text-zinc-800">{tr('כוונון החלקה לאות זו', 'Per-glyph smoothing')}</span>
                     <button
                       type="button"
                       onClick={() => onRetraceSingleGlyph(glyph.id, globalSmooth)}
                       className="text-[11px] text-zinc-500 hover:text-zinc-900 flex items-center gap-1"
                     >
                       <RotateCcw className="w-3 h-3" />
-                      <span>אפס לכללי</span>
+                      <span>{tr('אפס לכללי', 'Reset to global')}</span>
                     </button>
                   </div>
 
                   <label className="block space-y-1">
                     <div className="flex justify-between text-xs">
-                      <span className="text-zinc-700">החלקת גבשושים</span>
+                      <span className="text-zinc-700">{tr('החלקת גבשושים', 'Bump smoothing')}</span>
                       <span className="font-mono tabular-nums text-zinc-500">
                         {activeSmooth.curveSimplifyTolerance.toFixed(1)}px
                       </span>
@@ -2986,7 +2994,7 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
 
                   <label className="block space-y-1">
                     <div className="flex justify-between text-xs">
-                      <span className="text-zinc-700">רכות פינות</span>
+                      <span className="text-zinc-700">{tr('רכות פינות', 'Corner softness')}</span>
                       <span className="font-mono tabular-nums text-zinc-500">
                         {activeSmooth.alphaMax.toFixed(2)}
                       </span>
@@ -3004,7 +3012,7 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
 
                   <label className="block space-y-1">
                     <div className="flex justify-between text-xs">
-                      <span className="text-zinc-700">סינון לכלוך זעיר</span>
+                      <span className="text-zinc-700">{tr('סינון לכלוך זעיר', 'Speck filter')}</span>
                       <span className="font-mono tabular-nums text-zinc-500">
                         {activeSmooth.turdSize}
                       </span>
@@ -3022,7 +3030,7 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
 
                   <label className="block space-y-1">
                     <div className="flex justify-between text-xs">
-                      <span className="text-zinc-700">יישור קווים ישרים</span>
+                      <span className="text-zinc-700">{tr('יישור קווים ישרים', 'Line straightening')}</span>
                       <span className="font-mono tabular-nums text-zinc-500">
                         {activeSmooth.straightenThresholdDeg.toFixed(1)}°
                       </span>
@@ -3042,7 +3050,7 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
 
                   <label className="block space-y-1">
                     <div className="flex justify-between text-xs">
-                      <span className="text-zinc-700">דיוק עקומות בזייה (Opt Tolerance)</span>
+                      <span className="text-zinc-700">{tr('דיוק עקומות בזייה (Opt Tolerance)', 'Bezier curve fit (Opt Tolerance)')}</span>
                       <span className="font-mono tabular-nums text-zinc-500">
                         {activeSmooth.optTolerance.toFixed(2)}
                       </span>
@@ -3061,7 +3069,7 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
                   </label>
 
                   <label className="flex items-center justify-between pt-0.5 cursor-pointer">
-                    <span className="text-xs text-zinc-700">יישור אוטומטי לגובה שורה (Auto Baseline)</span>
+                    <span className="text-xs text-zinc-700">{tr('יישור אוטומטי לגובה שורה (Auto Baseline)', 'Auto baseline alignment')}</span>
                     <input
                       type="checkbox"
                       checked={activeSmooth.autoBaseline}
@@ -3071,7 +3079,7 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
                   </label>
 
                   <label className="flex items-center justify-between pt-0.5 cursor-pointer">
-                    <span className="text-xs text-zinc-700">איזון אופטי לאותיות עגולות</span>
+                    <span className="text-xs text-zinc-700">{tr('איזון אופטי לאותיות עגולות', 'Optical overshoot for round glyphs')}</span>
                     <input
                       type="checkbox"
                       checked={activeSmooth.opticalOvershoot !== false}
@@ -3087,7 +3095,7 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
                     onClick={() => onApplySmoothToAll(activeSmooth)}
                     className="w-full py-1.5 text-xs font-medium text-[#2563EB] hover:bg-blue-50 border border-blue-200 rounded-lg transition-colors"
                   >
-                    החל כוונון זה על כל האותיות
+                    {tr('החל כוונון זה על כל האותיות', 'Apply smoothing to all glyphs')}
                   </button>
 
                   <hr className="border-zinc-200" />
@@ -3095,7 +3103,7 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
                   <div className="space-y-2">
                     <span className="text-xs font-semibold text-zinc-800 flex items-center gap-1.5">
                       <Layers className="w-3.5 h-3.5 text-zinc-500" />
-                      <span>צורות פנימיות ({glyph.contours.length})</span>
+                      <span>{tr(`צורות פנימיות (${glyph.contours.length})`, `Sub-contours (${glyph.contours.length})`)}</span>
                     </span>
                     <div className="max-h-36 overflow-y-auto divide-y divide-zinc-100 border border-zinc-200 rounded-lg">
                       {glyph.contours.map((c, idx) => (
@@ -3110,23 +3118,23 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
                           <button
                             type="button"
                             onClick={() => onToggleContour(glyph.id, c.id)}
-                            className={`flex-1 flex items-center justify-between text-right pl-2 ${
+                            className={`flex-1 flex items-center justify-between text-start pe-2 ${
                               !c.enabled ? 'line-through' : ''
                             }`}
                           >
                             <span className="font-mono tabular-nums">
-                              צורה {idx + 1} · {c.nodeCount} מקטעים
+                              {tr(`צורה ${idx + 1} · ${c.nodeCount} מקטעים`, `Contour ${idx + 1} · ${c.nodeCount} segments`)}
                             </span>
                             <span className="flex items-center gap-1 text-[11px]">
                               {c.enabled ? (
                                 <>
                                   <Check className="w-3.5 h-3.5 text-emerald-600" />
-                                  <span>פעיל</span>
+                                  <span>{tr('פעיל', 'Active')}</span>
                                 </>
                               ) : (
                                 <>
                                   <Eye className="w-3.5 h-3.5 text-zinc-400" />
-                                  <span>מוסתר</span>
+                                  <span>{tr('מוסתר', 'Hidden')}</span>
                                 </>
                               )}
                             </span>
@@ -3137,7 +3145,7 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
                               pushContourUndoAndApply(glyph.contours.filter((item) => item.id !== c.id))
                             }
                             className="p-1 text-zinc-400 hover:text-red-600 transition-colors shrink-0"
-                            title="מחק צורה"
+                            title={tr('מחק צורה', 'Delete contour')}
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
@@ -3148,7 +3156,7 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
 
                   <label className="block space-y-1">
                     <div className="flex justify-between text-xs">
-                      <span className="text-zinc-600">רוחב תיבת אות כולל (Advance)</span>
+                      <span className="text-zinc-600">{tr('רוחב תיבת אות כולל (Advance)', 'Total advance width')}</span>
                       <span className="font-mono tabular-nums text-zinc-500">
                         {glyph.advanceWidth} UPM
                       </span>
