@@ -127,8 +127,8 @@ export const GitHubUpdaterModal: React.FC<GitHubUpdaterModalProps> = ({
       if (res.status === 404) {
         setWebError(
           tr(
-            'עדיין לא פורסם Release ב-GitHub למאגר זה (יש להריץ Release או לדחוף תגית v1.7.0).',
-            'No GitHub Release published for this repository yet (create a release or push a v1.7.0 tag).'
+            'עדיין לא פורסם Release ב-GitHub למאגר זה (יש להריץ Release או לדחוף תגית v1.9.0).',
+            'No GitHub Release published for this repository yet (create a release or push a v1.9.0 tag).'
           )
         );
         return;
@@ -215,7 +215,7 @@ export const GitHubUpdaterModal: React.FC<GitHubUpdaterModalProps> = ({
             <div>
               <div className="text-xs text-zinc-500">{tr('גרסה מותקנת כעת', 'Installed version')}</div>
               <div className="text-base font-bold text-zinc-950 font-mono tabular-nums mt-0.5">
-                v{desktopState?.currentVersion || import.meta.env.VITE_APP_VERSION || '1.7.0'}
+                v{desktopState?.currentVersion || import.meta.env.VITE_APP_VERSION || '1.9.0'}
               </div>
             </div>
             <div className="text-end text-xs text-zinc-600">

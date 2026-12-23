@@ -58,7 +58,13 @@ import {
 } from '../lib/vectorSmoother';
 import type { SplitAxis, SplitDirection } from '../lib/glyphExtractor';
 import { useI18n } from '../lib/i18n';
-import type { ExtractedGlyph, GlyphContour, VectorSmoothSettings } from '../types/font';
+import type {
+  CustomGuideLine,
+  ExtractedGlyph,
+  GlyphContour,
+  TypographicGuides,
+  VectorSmoothSettings,
+} from '../types/font';
 
 type OutlineTool =
   | 'selectGlyph'
@@ -94,6 +100,13 @@ type ActiveNodeDrag =
       kind: 'moveGlyph';
       startX: number;
       startY: number;
+    }
+  | {
+      kind: 'guideLine';
+      guideTarget: 'ascender' | 'capHeight' | 'baseline' | 'descender' | { customId: string; axis: 'horizontal' | 'vertical' };
+      startX: number;
+      startY: number;
+      initValue: number;
     };
 
 type ActiveMetricsDrag =
@@ -114,6 +127,13 @@ type ActiveMetricsDrag =
       kind: 'rightWall';
       startSvgX: number;
       initRsb: number;
+    }
+  | {
+      kind: 'guideLine';
+      guideTarget: 'ascender' | 'capHeight' | 'baseline' | 'descender' | { customId: string; axis: 'horizontal' | 'vertical' };
+      startSvgX: number;
+      startSvgY: number;
+      initValue: number;
     };
 
 interface GlyphContourEditorProps {
@@ -145,6 +165,9 @@ interface GlyphContourEditorProps {
   ) => void;
   onMergeWithNext: (glyphId: string) => void;
   onAutoOptimizeGlyphSpacing?: (glyphId: string) => void;
+  guides?: TypographicGuides;
+  onChangeGuides?: (next: TypographicGuides) => void;
+  onShiftAllGlyphsBaseline?: (deltaY: number) => void;
 }
 
 export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
@@ -171,6 +194,9 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
   onSplitGlyph,
   onMergeWithNext,
   onAutoOptimizeGlyphSpacing,
+  guides: externalGuides,
+  onChangeGuides,
+  onShiftAllGlyphsBaseline,
 }) => {
   const { tr } = useI18n();
   const isRasterGlyph =
@@ -200,6 +226,98 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
   const [showAdvancedSmooth, setShowAdvancedSmooth] = useState(false);
   const [metricsNudgeStep, setMetricsNudgeStep] = useState<number>(10);
   const [showCharPicker, setShowCharPicker] = useState(false);
+  const [showGuides, setShowGuides] = useState(true);
+  const [snapToGuides, setSnapToGuides] = useState(true);
+  const [localGuides, setLocalGuides] = useState<TypographicGuides>({
+    ascender: 880,
+    capHeight: globalSmooth.targetCapHeight,
+    baseline: 0,
+    descender: -220,
+    customGuides: [],
+  });
+
+  const guides = externalGuides ?? localGuides;
+  const updateGuides = useCallback(
+    (updater: (prev: TypographicGuides) => TypographicGuides) => {
+      if (onChangeGuides) {
+        onChangeGuides(updater(guides));
+      } else {
+        setLocalGuides(updater);
+      }
+    },
+    [guides, onChangeGuides]
+  );
+
+  const setGuideValue = useCallback(
+    (
+      target: 'ascender' | 'capHeight' | 'baseline' | 'descender' | { customId: string; axis: 'horizontal' | 'vertical' },
+      nextVal: number
+    ) => {
+      const clamped =
+        typeof target === 'string'
+          ? Math.max(-500, Math.min(1150, Math.round(nextVal)))
+          : target.axis === 'horizontal'
+          ? Math.max(-550, Math.min(1150, Math.round(nextVal)))
+          : Math.max(-500, Math.min(1400, Math.round(nextVal)));
+      updateGuides((prev) => {
+        if (typeof target === 'string') {
+          return { ...prev, [target]: clamped };
+        }
+        return {
+          ...prev,
+          customGuides: prev.customGuides.map((g) =>
+            g.id === target.customId ? { ...g, value: clamped } : g
+          ),
+        };
+      });
+    },
+    [updateGuides]
+  );
+
+  const addCustomGuide = useCallback(
+    (axis: 'horizontal' | 'vertical') => {
+      setShowGuides(true);
+      const id = `g_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+      const existingCount = guides.customGuides.filter((g) => g.axis === axis).length;
+      const defaultValue =
+        axis === 'horizontal'
+          ? Math.round(350 + ((existingCount % 3) - 1) * 90)
+          : Math.round(glyph.advanceWidth / 2 + ((existingCount % 3) - 1) * 80);
+      const nextGuide: CustomGuideLine = { id, axis, value: defaultValue };
+      updateGuides((prev) => ({
+        ...prev,
+        customGuides: [...prev.customGuides, nextGuide],
+      }));
+    },
+    [guides.customGuides, glyph.advanceWidth, updateGuides]
+  );
+
+  const removeCustomGuide = useCallback(
+    (id: string) => {
+      updateGuides((prev) => ({
+        ...prev,
+        customGuides: prev.customGuides.filter((g) => g.id !== id),
+      }));
+    },
+    [updateGuides]
+  );
+
+  const resetAllGuides = useCallback(() => {
+    updateGuides(() => ({
+      ascender: 880,
+      capHeight: globalSmooth.targetCapHeight,
+      baseline: 0,
+      descender: -220,
+      customGuides: [],
+    }));
+  }, [globalSmooth.targetCapHeight, updateGuides]);
+
+  const guidesModified =
+    guides.ascender !== 880 ||
+    guides.capHeight !== globalSmooth.targetCapHeight ||
+    guides.baseline !== 0 ||
+    guides.descender !== -220 ||
+    guides.customGuides.length > 0;
 
   const outlineSvgRef = useRef<SVGSVGElement>(null);
   const metricsSvgRef = useRef<SVGSVGElement>(null);
@@ -779,6 +897,22 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
       return;
     }
 
+    if (drag.kind === 'guideLine') {
+      if (typeof drag.guideTarget !== 'string' && drag.guideTarget.axis === 'vertical') {
+        const dxOutline = pt.x - drag.startX;
+        const fontSpanX = glyphFontBounds.valid
+          ? Math.max(10, glyphFontBounds.maxX - glyphFontBounds.minX)
+          : Math.max(10, glyph.advanceWidth - glyph.leftSideBearing);
+        const outlineSpanX = Math.max(1, padW - 8);
+        setGuideValue(drag.guideTarget, drag.initValue + (dxOutline / outlineSpanX) * fontSpanX);
+      } else {
+        const dyOutline = pt.y - drag.startY;
+        const deltaFontY = -dyOutline * outlineFontScale;
+        setGuideValue(drag.guideTarget, drag.initValue + deltaFontY);
+      }
+      return;
+    }
+
     if (drag.kind === 'moveGlyph' && dragBaselineContoursRef.current) {
       let dx = pt.x - drag.startX;
       let dy = pt.y - drag.startY;
@@ -806,6 +940,24 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
         const gStep = Math.max(1, Math.round(padW / 24));
         targetX = Math.round(targetX / gStep) * gStep;
         targetY = Math.round(targetY / gStep) * gStep;
+      }
+      if (snapToGuides && showGuides) {
+        const snapThresh = Math.max(1.2, padH * 0.025);
+        for (const hy of allHorizontalGuideFontYs) {
+          const gy = fontYToOutlineY(hy);
+          if (Math.abs(targetY - gy) <= snapThresh) {
+            targetY = gy;
+            break;
+          }
+        }
+        for (const cg of guides.customGuides) {
+          if (cg.axis !== 'vertical') continue;
+          const gx = fontXToOutlineX(cg.value);
+          if (Math.abs(targetX - gx) <= snapThresh) {
+            targetX = gx;
+            break;
+          }
+        }
       }
       const next = moveAnchorPointInContours(
         workingContoursRef.current,
@@ -877,6 +1029,77 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
     return Math.round(-200 - bottomAtZero);
   };
 
+  const outlineFontScale = useMemo(() => {
+    const effectiveCapH = activeSmooth.autoBaseline
+      ? Math.max(16, glyph.rowCapHeight)
+      : Math.max(16, glyph.bbox.height);
+    const glyphMultiplier = Math.max(0.25, Math.min(2.5, (glyph.scalePercent || 100) / 100));
+    return Math.max(0.01, (activeSmooth.targetCapHeight / effectiveCapH) * glyphMultiplier);
+  }, [activeSmooth.autoBaseline, activeSmooth.targetCapHeight, glyph.rowCapHeight, glyph.bbox.height, glyph.scalePercent]);
+
+  const outlineBaselinePixelY = activeSmooth.autoBaseline
+    ? glyph.rowBaselineY
+    : glyph.bbox.y + glyph.bbox.height;
+
+  const fontYToOutlineY = (fontY: number) =>
+    4 + (outlineBaselinePixelY - (fontY - glyph.verticalOffset) / outlineFontScale - glyph.bbox.y);
+
+  const fontXToOutlineX = (fontX: number) => {
+    const minX = glyphFontBounds.valid ? glyphFontBounds.minX : glyph.leftSideBearing;
+    const maxX = glyphFontBounds.valid ? glyphFontBounds.maxX : Math.max(minX + 10, glyph.advanceWidth);
+    const span = Math.max(1, maxX - minX);
+    return 4 + ((fontX - minX) / span) * Math.max(1, padW - 8);
+  };
+
+  const allHorizontalGuideFontYs = useMemo(
+    () => [
+      guides.ascender,
+      guides.capHeight,
+      guides.baseline,
+      guides.descender,
+      ...guides.customGuides.filter((g) => g.axis === 'horizontal').map((g) => g.value),
+    ],
+    [guides]
+  );
+
+  const outlineTrueZeroY = fontYToOutlineY(0);
+
+  const alignGlyphToGuide = (edge: 'top' | 'bottom', targetFontY: number) => {
+    if (glyphFontBounds.valid) {
+      const currentEdge = edge === 'top' ? glyphFontBounds.maxY : glyphFontBounds.minY;
+      const delta = Math.round(targetFontY - currentEdge);
+      const nextV = Math.max(-600, Math.min(700, Math.round(glyph.verticalOffset) + delta));
+      onUpdateGlyph(glyph.id, { verticalOffset: nextV });
+    } else {
+      const preset = edge === 'top' ? 'top' : 'baseline';
+      const baseOff = computeBaselinePresetOffset(preset);
+      const refY = edge === 'top' ? activeSmooth.targetCapHeight : 0;
+      onUpdateGlyph(glyph.id, {
+        verticalOffset: Math.max(-600, Math.min(700, baseOff + (targetFontY - refY))),
+      });
+    }
+  };
+
+  const startOutlineGuideDrag = (
+    guideTarget: 'ascender' | 'capHeight' | 'baseline' | 'descender' | { customId: string; axis: 'horizontal' | 'vertical' },
+    initValue: number,
+    e: React.PointerEvent<SVGElement>
+  ) => {
+    const pt = getOutlineSvgPoint(e as unknown as React.PointerEvent<SVGSVGElement>);
+    if (!pt) return;
+    e.preventDefault();
+    e.stopPropagation();
+    outlineSvgRef.current?.setPointerCapture(e.pointerId);
+    didMutateDuringDragRef.current = false;
+    activeNodeDragRef.current = {
+      kind: 'guideLine',
+      guideTarget,
+      startX: pt.x,
+      startY: pt.y,
+      initValue,
+    };
+  };
+
   // Neighbor glyphs layout around the active glyph in 'metrics' mode
   const neighborPreview = useMemo(() => {
     const byChar = new Map<string, ExtractedGlyph>();
@@ -920,19 +1143,23 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
     -260,
     Math.floor(glyph.leftSideBearing) - 120,
     glyphFontBounds.valid ? Math.floor(glyphFontBounds.minX) - 100 : -260,
-    neighborPreview.leftOffsetX - 60
+    neighborPreview.leftOffsetX - 60,
+    ...guides.customGuides.filter((g) => g.axis === 'vertical').map((g) => g.value - 80)
   );
   const metricsRightBound = Math.max(
     glyph.advanceWidth + 260,
     glyphFontBounds.valid ? Math.ceil(glyphFontBounds.maxX) + 100 : glyph.advanceWidth + 260,
-    neighborPreview.rightOffsetX + (neighborPreview.visualRightGlyph?.advanceWidth ?? 0) + 60
+    neighborPreview.rightOffsetX + (neighborPreview.visualRightGlyph?.advanceWidth ?? 0) + 60,
+    ...guides.customGuides.filter((g) => g.axis === 'vertical').map((g) => g.value + 80)
   );
   const metricsTopBound = Math.min(
     -980,
+    ...allHorizontalGuideFontYs.map((y) => Math.floor(-y) - 110),
     glyphFontBounds.valid ? Math.floor(-glyphFontBounds.maxY) - 100 : -980
   );
   const metricsBottomBound = Math.max(
     340,
+    ...allHorizontalGuideFontYs.map((y) => Math.ceil(-y) + 110),
     glyphFontBounds.valid ? Math.ceil(-glyphFontBounds.minY) + 100 : 340
   );
   const metricsViewMinX = metricsLeftBound;
@@ -987,9 +1214,81 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
     }
   };
 
+  const startMetricsGuideDrag = (
+    guideTarget: 'ascender' | 'capHeight' | 'baseline' | 'descender' | { customId: string; axis: 'horizontal' | 'vertical' },
+    initValue: number,
+    e: React.PointerEvent<SVGElement>
+  ) => {
+    const pt = getMetricsSvgPoint(e as unknown as React.PointerEvent<SVGSVGElement>);
+    if (!pt) return;
+    e.preventDefault();
+    e.stopPropagation();
+    metricsSvgRef.current?.setPointerCapture(e.pointerId);
+    activeMetricsDragRef.current = {
+      kind: 'guideLine',
+      guideTarget,
+      startSvgX: pt.x,
+      startSvgY: pt.y,
+      initValue,
+    };
+  };
+
   const handleMetricsPointerDown = (e: React.PointerEvent<SVGSVGElement>) => {
     const pt = getMetricsSvgPoint(e);
     if (!pt) return;
+
+    if (showGuides) {
+      const hHit = Math.max(22, metricsViewHeight * 0.02);
+      const coreGuides: Array<{
+        key: 'ascender' | 'capHeight' | 'baseline' | 'descender';
+        y: number;
+      }> = [
+        { key: 'baseline', y: guides.baseline },
+        { key: 'capHeight', y: guides.capHeight },
+        { key: 'ascender', y: guides.ascender },
+        { key: 'descender', y: guides.descender },
+      ];
+      for (const cg of guides.customGuides) {
+        if (cg.axis === 'horizontal' && Math.abs(pt.y - -cg.value) <= hHit) {
+          e.preventDefault();
+          e.currentTarget.setPointerCapture(e.pointerId);
+          activeMetricsDragRef.current = {
+            kind: 'guideLine',
+            guideTarget: { customId: cg.id, axis: 'horizontal' },
+            startSvgX: pt.x,
+            startSvgY: pt.y,
+            initValue: cg.value,
+          };
+          return;
+        }
+        if (cg.axis === 'vertical' && Math.abs(pt.x - cg.value) <= hHit) {
+          e.preventDefault();
+          e.currentTarget.setPointerCapture(e.pointerId);
+          activeMetricsDragRef.current = {
+            kind: 'guideLine',
+            guideTarget: { customId: cg.id, axis: 'vertical' },
+            startSvgX: pt.x,
+            startSvgY: pt.y,
+            initValue: cg.value,
+          };
+          return;
+        }
+      }
+      for (const item of coreGuides) {
+        if (Math.abs(pt.y - -item.y) <= hHit) {
+          e.preventDefault();
+          e.currentTarget.setPointerCapture(e.pointerId);
+          activeMetricsDragRef.current = {
+            kind: 'guideLine',
+            guideTarget: item.key,
+            startSvgX: pt.x,
+            startSvgY: pt.y,
+            initValue: item.y,
+          };
+          return;
+        }
+      }
+    }
 
     const wallThreshold = Math.max(22, metricsViewWidth * 0.022);
     if (Math.abs(pt.x - 0) <= wallThreshold) {
@@ -1061,16 +1360,66 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
       return;
     }
 
+    if (drag.kind === 'guideLine') {
+      if (typeof drag.guideTarget !== 'string' && drag.guideTarget.axis === 'vertical') {
+        const dx = pt.x - drag.startSvgX;
+        setGuideValue(drag.guideTarget, drag.initValue + dx);
+      } else {
+        const dy = pt.y - drag.startSvgY;
+        setGuideValue(drag.guideTarget, drag.initValue - dy);
+      }
+      return;
+    }
+
     if (drag.kind === 'glyphBody') {
       const dx = Math.round(pt.x - drag.startSvgX);
       const dy = Math.round(pt.y - drag.startSvgY);
       // SVG Y is negated vs Y-up font coordinates -> dragging up (negative dy) increases verticalOffset
-      const nextV = Math.max(-600, Math.min(700, drag.initVerticalOffset - dy));
+      let nextV = Math.max(-600, Math.min(700, drag.initVerticalOffset - dy));
       // Moving glyph inside its advance box preserves total width while shifting LSB <-> RSB
       const totalBearings = drag.initLsb + drag.initRsb;
       const minLsb = Math.max(-500, totalBearings - 800);
       const maxLsb = Math.min(800, totalBearings + 500);
-      const nextLsb = Math.max(minLsb, Math.min(maxLsb, Math.round(drag.initLsb + dx)));
+      let nextLsb = Math.max(minLsb, Math.min(maxLsb, Math.round(drag.initLsb + dx)));
+
+      // Magnetic snap to visible guide lines when moving glyph body
+      if (snapToGuides && showGuides && glyphFontBounds.valid) {
+        const snapTol = 12;
+        const curV = Math.round(glyph.verticalOffset);
+        const curBottom = glyphFontBounds.minY - curV + nextV;
+        const curTop = glyphFontBounds.maxY - curV + nextV;
+        for (const hy of allHorizontalGuideFontYs) {
+          if (Math.abs(curBottom - hy) <= snapTol) {
+            nextV = Math.max(-600, Math.min(700, Math.round(nextV + (hy - curBottom))));
+            break;
+          }
+          if (Math.abs(curTop - hy) <= snapTol) {
+            nextV = Math.max(-600, Math.min(700, Math.round(nextV + (hy - curTop))));
+            break;
+          }
+        }
+
+        const curLsb = Math.round(glyph.leftSideBearing);
+        const glyphWidth = glyphFontBounds.maxX - glyphFontBounds.minX;
+        const targetLeft = nextLsb;
+        const targetRight = nextLsb + glyphWidth;
+        const vSnapTargets = [
+          0,
+          glyph.advanceWidth,
+          ...guides.customGuides.filter((g) => g.axis === 'vertical').map((g) => g.value),
+        ];
+        for (const vx of vSnapTargets) {
+          if (Math.abs(targetLeft - vx) <= snapTol && Math.abs(vx - curLsb) > 0) {
+            nextLsb = Math.max(minLsb, Math.min(maxLsb, Math.round(vx)));
+            break;
+          }
+          if (Math.abs(targetRight - vx) <= snapTol) {
+            nextLsb = Math.max(minLsb, Math.min(maxLsb, Math.round(vx - glyphWidth)));
+            break;
+          }
+        }
+      }
+
       const nextRsb = totalBearings - nextLsb;
       onUpdateGlyph(glyph.id, {
         leftSideBearing: nextLsb,
@@ -1464,6 +1813,34 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
                     </button>
                     <button
                       type="button"
+                      onClick={() => setShowGuides((v) => !v)}
+                      title={tr('הצג/הסתר קווי עזר', 'Show/hide guide lines')}
+                      className={`px-2 py-0.5 rounded-[3px] border text-[11px] font-medium ${
+                        showGuides
+                          ? 'border-emerald-500 bg-emerald-50 text-emerald-800'
+                          : 'border-zinc-200 bg-white text-zinc-600'
+                      }`}
+                    >
+                      {tr('קווי עזר', 'Guides')}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => addCustomGuide('horizontal')}
+                      title={tr('הוסף קו עזר אופקי', 'Add horizontal guide')}
+                      className="px-1.5 py-0.5 rounded-[3px] border border-cyan-300 bg-cyan-50 text-cyan-800 text-[11px] font-medium hover:bg-cyan-100"
+                    >
+                      {tr('+ אופקי', '+ H')}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => addCustomGuide('vertical')}
+                      title={tr('הוסף קו עזר אנכי', 'Add vertical guide')}
+                      className="px-1.5 py-0.5 rounded-[3px] border border-cyan-300 bg-cyan-50 text-cyan-800 text-[11px] font-medium hover:bg-cyan-100"
+                    >
+                      {tr('+ אנכי', '+ V')}
+                    </button>
+                    <button
+                      type="button"
                       onClick={() => setShowHandles((v) => !v)}
                       className={`px-2 py-0.5 rounded-[3px] border text-[11px] font-medium ${
                         showHandles
@@ -1533,25 +1910,125 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
                           : ''
                     }`}
                   >
-                    {/* Top & local baseline hint */}
-                    <line
-                      x1={0}
-                      y1={4}
-                      x2={padW}
-                      y2={4}
-                      stroke="#E4E4E7"
-                      strokeWidth={nodeStroke * 0.8}
-                      strokeDasharray="3 3"
-                    />
-                    <line
-                      x1={0}
-                      y1={padH - 4}
-                      x2={padW}
-                      y2={padH - 4}
-                      stroke="#16A34A"
-                      strokeWidth={nodeStroke * 0.9}
-                      opacity={0.45}
-                    />
+                    {/* All Draggable Typographic & Custom Guide Lines in Outlines Mode */}
+                    {showGuides && (
+                      <>
+                        {guides.baseline !== 0 && (
+                          <line
+                            x1={-padW * 0.4}
+                            y1={outlineTrueZeroY}
+                            x2={padW * 1.4}
+                            y2={outlineTrueZeroY}
+                            stroke="#16A34A"
+                            strokeWidth={nodeStroke * 0.65}
+                            strokeDasharray="2.5 2.5"
+                            opacity={0.4}
+                            pointerEvents="none"
+                          />
+                        )}
+                        {(
+                          [
+                            { key: 'ascender' as const, y: guides.ascender, color: '#60A5FA', dash: '3 2.5' },
+                            { key: 'capHeight' as const, y: guides.capHeight, color: '#2563EB', dash: '4 2' },
+                            { key: 'baseline' as const, y: guides.baseline, color: guides.baseline !== 0 ? '#059669' : '#16A34A', dash: guides.baseline !== 0 ? '4 2' : undefined },
+                            { key: 'descender' as const, y: guides.descender, color: '#EF4444', dash: '3 2.5' },
+                          ]
+                        ).map((gl) => {
+                          const oy = fontYToOutlineY(gl.y);
+                          return (
+                            <g
+                              key={`outline-guide-${gl.key}`}
+                              className="cursor-ns-resize"
+                              onClick={(e) => e.stopPropagation()}
+                              onPointerDown={(e) => startOutlineGuideDrag(gl.key, gl.y, e)}
+                            >
+                              <line
+                                x1={-padW * 0.4}
+                                y1={oy}
+                                x2={padW * 1.4}
+                                y2={oy}
+                                stroke="transparent"
+                                strokeWidth={Math.max(4, nodeRadius * 3.2)}
+                              />
+                              <line
+                                x1={-padW * 0.4}
+                                y1={oy}
+                                x2={padW * 1.4}
+                                y2={oy}
+                                stroke={gl.color}
+                                strokeWidth={gl.key === 'baseline' ? nodeStroke * 1.2 : nodeStroke * 0.9}
+                                strokeDasharray={gl.dash}
+                                opacity={0.85}
+                              />
+                            </g>
+                          );
+                        })}
+                        {guides.customGuides.map((cg) => {
+                          if (cg.axis === 'horizontal') {
+                            const oy = fontYToOutlineY(cg.value);
+                            return (
+                              <g
+                                key={`outline-cg-${cg.id}`}
+                                className="cursor-ns-resize"
+                                onClick={(e) => e.stopPropagation()}
+                                onPointerDown={(e) =>
+                                  startOutlineGuideDrag({ customId: cg.id, axis: 'horizontal' }, cg.value, e)
+                                }
+                              >
+                                <line
+                                  x1={-padW * 0.4}
+                                  y1={oy}
+                                  x2={padW * 1.4}
+                                  y2={oy}
+                                  stroke="transparent"
+                                  strokeWidth={Math.max(4, nodeRadius * 3.2)}
+                                />
+                                <line
+                                  x1={-padW * 0.4}
+                                  y1={oy}
+                                  x2={padW * 1.4}
+                                  y2={oy}
+                                  stroke="#0891B2"
+                                  strokeWidth={nodeStroke * 1.0}
+                                  strokeDasharray="3 2"
+                                  opacity={0.9}
+                                />
+                              </g>
+                            );
+                          }
+                          const ox = fontXToOutlineX(cg.value);
+                          return (
+                            <g
+                              key={`outline-cg-${cg.id}`}
+                              className="cursor-ew-resize"
+                              onClick={(e) => e.stopPropagation()}
+                              onPointerDown={(e) =>
+                                startOutlineGuideDrag({ customId: cg.id, axis: 'vertical' }, cg.value, e)
+                              }
+                            >
+                              <line
+                                x1={ox}
+                                y1={-padH * 0.4}
+                                x2={ox}
+                                y2={padH * 1.4}
+                                stroke="transparent"
+                                strokeWidth={Math.max(4, nodeRadius * 3.2)}
+                              />
+                              <line
+                                x1={ox}
+                                y1={-padH * 0.4}
+                                x2={ox}
+                                y2={padH * 1.4}
+                                stroke="#0891B2"
+                                strokeWidth={nodeStroke * 1.0}
+                                strokeDasharray="3 2"
+                                opacity={0.9}
+                              />
+                            </g>
+                          );
+                        })}
+                      </>
+                    )}
 
                     {/* Clickable individual contours */}
                     {glyph.contours.map((contour: GlyphContour) => {
@@ -2025,6 +2502,122 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
                   </div>
                 </div>
 
+                {/* Unified Movable Guides Toolbar */}
+                <div className="bg-zinc-50 border border-zinc-200 rounded-lg px-2.5 py-2 space-y-2 text-[11px]">
+                  <div className="flex flex-wrap items-center justify-between gap-1.5">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className="font-semibold text-zinc-800">
+                        {tr('קווי עזר (גרור כל קו על המסך):', 'Guides (drag any line):')}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setShowGuides((v) => !v)}
+                        className={`px-1.5 py-0.5 rounded border font-medium ${
+                          showGuides
+                            ? 'border-emerald-400 bg-emerald-50 text-emerald-800'
+                            : 'border-zinc-300 bg-white text-zinc-600'
+                        }`}
+                      >
+                        {showGuides ? tr('מוצג', 'Shown') : tr('מוסתר', 'Hidden')}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setSnapToGuides((v) => !v)}
+                        className={`px-1.5 py-0.5 rounded border font-medium ${
+                          snapToGuides
+                            ? 'border-blue-400 bg-blue-50 text-blue-800'
+                            : 'border-zinc-300 bg-white text-zinc-600'
+                        }`}
+                      >
+                        {tr('הצמדה לקווים', 'Snap')}
+                      </button>
+                    </div>
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => addCustomGuide('horizontal')}
+                        className="px-1.5 py-0.5 rounded border border-cyan-300 bg-cyan-50 hover:bg-cyan-100 text-cyan-800 font-medium whitespace-nowrap"
+                      >
+                        {tr('+ קו אופקי', '+ H Guide')}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => addCustomGuide('vertical')}
+                        className="px-1.5 py-0.5 rounded border border-cyan-300 bg-cyan-50 hover:bg-cyan-100 text-cyan-800 font-medium whitespace-nowrap"
+                      >
+                        {tr('+ קו אנכי', '+ V Guide')}
+                      </button>
+                      {guidesModified && (
+                        <button
+                          type="button"
+                          onClick={resetAllGuides}
+                          className="px-1.5 py-0.5 rounded border border-zinc-300 bg-white hover:bg-zinc-100 text-zinc-700 font-medium flex items-center gap-0.5 whitespace-nowrap"
+                          title={tr('אפס את כל קווי העזר לברירת המחדל', 'Reset all guides to defaults')}
+                        >
+                          <RotateCcw className="w-3 h-3" />
+                          <span>{tr('אפס', 'Reset')}</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Numeric Quick Controls for all 4 core horizontal guides */}
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                    {(
+                      [
+                        { key: 'ascender' as const, label: tr('עליון (Asc)', 'Ascender'), ring: 'border-sky-300 bg-sky-50/70 text-sky-900', alignEdge: 'top' as const },
+                        { key: 'capHeight' as const, label: tr('גג (Cap)', 'Cap-Height'), ring: 'border-blue-300 bg-blue-50/70 text-blue-900', alignEdge: 'top' as const },
+                        { key: 'baseline' as const, label: tr('בסיס (Base)', 'Baseline'), ring: 'border-emerald-300 bg-emerald-50/70 text-emerald-900', alignEdge: 'bottom' as const },
+                        { key: 'descender' as const, label: tr('תחתית (Desc)', 'Descender'), ring: 'border-red-300 bg-red-50/70 text-red-900', alignEdge: 'bottom' as const },
+                      ]
+                    ).map((gItem) => (
+                      <div key={gItem.key} className={`flex items-center justify-between gap-1 px-1.5 py-1 rounded border ${gItem.ring}`}>
+                        <button
+                          type="button"
+                          onClick={() => alignGlyphToGuide(gItem.alignEdge, guides[gItem.key])}
+                          title={tr(`יישר את האות לקו ${gItem.label}`, `Align glyph to ${gItem.label}`)}
+                          className="font-semibold hover:underline truncate"
+                        >
+                          {gItem.label}
+                        </button>
+                        <input
+                          type="number"
+                          min={-500}
+                          max={1150}
+                          step={5}
+                          value={guides[gItem.key]}
+                          onChange={(e) => {
+                            const n = Number(e.target.value);
+                            if (Number.isFinite(n)) setGuideValue(gItem.key, n);
+                          }}
+                          dir="ltr"
+                          className="w-12 px-1 py-0.5 rounded border border-white/80 bg-white text-center font-mono tabular-nums text-[10px] text-zinc-900 focus:outline-none focus:border-zinc-500"
+                          aria-label={gItem.label}
+                        />
+                      </div>
+                    ))}
+                  </div>
+
+                  {/* Quick action when baseline guide is shifted */}
+                  {guides.baseline !== 0 && onShiftAllGlyphsBaseline && (
+                    <div className="flex items-center justify-between gap-2 pt-0.5">
+                      <span className="text-emerald-800">
+                        {tr(
+                          `קו הבסיס הוזז ל־${guides.baseline > 0 ? `+${guides.baseline}` : guides.baseline} UPM`,
+                          `Baseline shifted to ${guides.baseline > 0 ? `+${guides.baseline}` : guides.baseline} UPM`
+                        )}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => onShiftAllGlyphsBaseline(-guides.baseline)}
+                        className="px-2 py-0.5 text-[11px] font-medium bg-emerald-600 hover:bg-emerald-700 text-white rounded whitespace-nowrap"
+                      >
+                        {tr('קבע קו בסיס זה כ-0 לכל הפונט', 'Set this baseline as 0 for all')}
+                      </button>
+                    </div>
+                  )}
+                </div>
+
                 <div className="aspect-[5/4] bg-white border border-zinc-200 rounded-xl p-3 relative shadow-xs select-none">
                   <svg
                     ref={metricsSvgRef}
@@ -2045,66 +2638,315 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
                       pointerEvents="none"
                     />
 
-                    {/* Ascender +880 -> -880 */}
-                    <line
-                      x1={metricsViewMinX}
-                      y1={-880}
-                      x2={metricsViewMinX + metricsViewWidth}
-                      y2={-880}
-                      stroke="#93C5FD"
-                      strokeWidth={3.5}
-                      strokeDasharray="10 8"
-                    />
-                    <text x={metricsViewMinX + 14} y={-896} fontSize="28" fill="#2563EB">
-                      {tr('Ascender (880) — ל׳', 'Ascender (880) — l / ל')}
-                    </text>
+                    {showGuides && (
+                      <>
+                        {/* True Baseline 0 reference when shifted */}
+                        {guides.baseline !== 0 && (
+                          <>
+                            <line
+                              x1={metricsViewMinX}
+                              y1={0}
+                              x2={metricsViewMinX + metricsViewWidth}
+                              y2={0}
+                              stroke="#16A34A"
+                              strokeWidth={3}
+                              strokeDasharray="10 8"
+                              opacity={0.38}
+                              pointerEvents="none"
+                            />
+                            <text
+                              x={metricsViewMinX + 14}
+                              y={32}
+                              fontSize="22"
+                              fill="#15803D"
+                              opacity={0.6}
+                              pointerEvents="none"
+                            >
+                              {tr('0 (מקורי)', '0 (true)')}
+                            </text>
+                          </>
+                        )}
 
-                    {/* Cap-Height */}
-                    <line
-                      x1={metricsViewMinX}
-                      y1={-activeSmooth.targetCapHeight}
-                      x2={metricsViewMinX + metricsViewWidth}
-                      y2={-activeSmooth.targetCapHeight}
-                      stroke="#2563EB"
-                      strokeWidth={3.5}
-                      strokeDasharray="14 6"
-                      opacity={0.7}
-                    />
-                    <text
-                      x={metricsViewMinX + 14}
-                      y={-activeSmooth.targetCapHeight - 12}
-                      fontSize="28"
-                      fill="#1D4ED8"
-                    >
-                      {tr(`גג השורה (${activeSmooth.targetCapHeight}) — י׳ מתחילה מכאן`, `Cap-Height (${activeSmooth.targetCapHeight})`)}
-                    </text>
+                        {/* Draggable Ascender Guide */}
+                        <g
+                          className="cursor-ns-resize"
+                          onPointerDown={(e) => startMetricsGuideDrag('ascender', guides.ascender, e)}
+                        >
+                          <line
+                            x1={metricsViewMinX}
+                            y1={-guides.ascender}
+                            x2={metricsViewMinX + metricsViewWidth}
+                            y2={-guides.ascender}
+                            stroke="transparent"
+                            strokeWidth={42}
+                          />
+                          <line
+                            x1={metricsViewMinX}
+                            y1={-guides.ascender}
+                            x2={metricsViewMinX + metricsViewWidth}
+                            y2={-guides.ascender}
+                            stroke="#60A5FA"
+                            strokeWidth={4.5}
+                            strokeDasharray="12 8"
+                          />
+                          <rect
+                            x={metricsViewMinX + 10}
+                            y={-guides.ascender - 24}
+                            width={255}
+                            height={38}
+                            rx={7}
+                            fill="#3B82F6"
+                          />
+                          <text
+                            x={metricsViewMinX + 22}
+                            y={-guides.ascender + 3}
+                            fontSize="22"
+                            fontWeight="bold"
+                            fill="#FFFFFF"
+                          >
+                            {tr(`Ascender (${guides.ascender}) ⇅`, `Ascender (${guides.ascender}) ⇅`)}
+                          </text>
+                        </g>
 
-                    {/* Baseline 0 */}
-                    <line
-                      x1={metricsViewMinX}
-                      y1={0}
-                      x2={metricsViewMinX + metricsViewWidth}
-                      y2={0}
-                      stroke="#16A34A"
-                      strokeWidth={5.5}
-                    />
-                    <text x={metricsViewMinX + 14} y={36} fontSize="28" fill="#15803D">
-                      {tr('Baseline (0) — קו השורה', 'Baseline (0)')}
-                    </text>
+                        {/* Draggable Cap-Height Guide */}
+                        <g
+                          className="cursor-ns-resize"
+                          onPointerDown={(e) => startMetricsGuideDrag('capHeight', guides.capHeight, e)}
+                        >
+                          <line
+                            x1={metricsViewMinX}
+                            y1={-guides.capHeight}
+                            x2={metricsViewMinX + metricsViewWidth}
+                            y2={-guides.capHeight}
+                            stroke="transparent"
+                            strokeWidth={42}
+                          />
+                          <line
+                            x1={metricsViewMinX}
+                            y1={-guides.capHeight}
+                            x2={metricsViewMinX + metricsViewWidth}
+                            y2={-guides.capHeight}
+                            stroke="#2563EB"
+                            strokeWidth={4.5}
+                            strokeDasharray="14 6"
+                            opacity={0.85}
+                          />
+                          <rect
+                            x={metricsViewMinX + 10}
+                            y={-guides.capHeight - 24}
+                            width={265}
+                            height={38}
+                            rx={7}
+                            fill="#1D4ED8"
+                          />
+                          <text
+                            x={metricsViewMinX + 22}
+                            y={-guides.capHeight + 3}
+                            fontSize="22"
+                            fontWeight="bold"
+                            fill="#FFFFFF"
+                          >
+                            {tr(`גג השורה (${guides.capHeight}) ⇅`, `Cap-Height (${guides.capHeight}) ⇅`)}
+                          </text>
+                        </g>
 
-                    {/* Descender -220 -> +220 */}
-                    <line
-                      x1={metricsViewMinX}
-                      y1={220}
-                      x2={metricsViewMinX + metricsViewWidth}
-                      y2={220}
-                      stroke="#FCA5A5"
-                      strokeWidth={3.5}
-                      strokeDasharray="10 8"
-                    />
-                    <text x={metricsViewMinX + 14} y={258} fontSize="28" fill="#DC2626">
-                      {tr('Descender (-220) — ק׳ ך׳ ן׳ ף׳ ץ׳', 'Descender (-220) — p / q / ק / ך')}
-                    </text>
+                        {/* Draggable Baseline Guide */}
+                        <g
+                          className="cursor-ns-resize"
+                          onPointerDown={(e) => startMetricsGuideDrag('baseline', guides.baseline, e)}
+                        >
+                          <line
+                            x1={metricsViewMinX}
+                            y1={-guides.baseline}
+                            x2={metricsViewMinX + metricsViewWidth}
+                            y2={-guides.baseline}
+                            stroke="transparent"
+                            strokeWidth={44}
+                          />
+                          <line
+                            x1={metricsViewMinX}
+                            y1={-guides.baseline}
+                            x2={metricsViewMinX + metricsViewWidth}
+                            y2={-guides.baseline}
+                            stroke={guides.baseline !== 0 ? '#059669' : '#16A34A'}
+                            strokeWidth={guides.baseline !== 0 ? 6.5 : 5.5}
+                            strokeDasharray={guides.baseline !== 0 ? '18 10' : undefined}
+                          />
+                          <rect
+                            x={metricsViewMinX + 10}
+                            y={-guides.baseline - 24}
+                            width={260}
+                            height={40}
+                            rx={7}
+                            fill={guides.baseline !== 0 ? '#059669' : '#16A34A'}
+                          />
+                          <text
+                            x={metricsViewMinX + 22}
+                            y={-guides.baseline + 4}
+                            fontSize="22"
+                            fontWeight="bold"
+                            fill="#FFFFFF"
+                          >
+                            {tr(`קו בסיס (${guides.baseline > 0 ? `+${guides.baseline}` : guides.baseline}) ⇅`, `Baseline (${guides.baseline > 0 ? `+${guides.baseline}` : guides.baseline}) ⇅`)}
+                          </text>
+                        </g>
+
+                        {/* Draggable Descender Guide */}
+                        <g
+                          className="cursor-ns-resize"
+                          onPointerDown={(e) => startMetricsGuideDrag('descender', guides.descender, e)}
+                        >
+                          <line
+                            x1={metricsViewMinX}
+                            y1={-guides.descender}
+                            x2={metricsViewMinX + metricsViewWidth}
+                            y2={-guides.descender}
+                            stroke="transparent"
+                            strokeWidth={42}
+                          />
+                          <line
+                            x1={metricsViewMinX}
+                            y1={-guides.descender}
+                            x2={metricsViewMinX + metricsViewWidth}
+                            y2={-guides.descender}
+                            stroke="#EF4444"
+                            strokeWidth={4.5}
+                            strokeDasharray="12 8"
+                          />
+                          <rect
+                            x={metricsViewMinX + 10}
+                            y={-guides.descender - 24}
+                            width={265}
+                            height={38}
+                            rx={7}
+                            fill="#DC2626"
+                          />
+                          <text
+                            x={metricsViewMinX + 22}
+                            y={-guides.descender + 3}
+                            fontSize="22"
+                            fontWeight="bold"
+                            fill="#FFFFFF"
+                          >
+                            {tr(`Descender (${guides.descender}) ⇅`, `Descender (${guides.descender}) ⇅`)}
+                          </text>
+                        </g>
+
+                        {/* Draggable Custom Illustrator Guides */}
+                        {guides.customGuides.map((cg) => {
+                          if (cg.axis === 'horizontal') {
+                            return (
+                              <g
+                                key={`metrics-cg-${cg.id}`}
+                                className="cursor-ns-resize"
+                                onPointerDown={(e) =>
+                                  startMetricsGuideDrag({ customId: cg.id, axis: 'horizontal' }, cg.value, e)
+                                }
+                              >
+                                <line
+                                  x1={metricsViewMinX}
+                                  y1={-cg.value}
+                                  x2={metricsViewMinX + metricsViewWidth}
+                                  y2={-cg.value}
+                                  stroke="transparent"
+                                  strokeWidth={38}
+                                />
+                                <line
+                                  x1={metricsViewMinX}
+                                  y1={-cg.value}
+                                  x2={metricsViewMinX + metricsViewWidth}
+                                  y2={-cg.value}
+                                  stroke="#0891B2"
+                                  strokeWidth={4}
+                                  strokeDasharray="10 6"
+                                />
+                                <g
+                                  className="cursor-pointer"
+                                  onPointerDown={(e) => {
+                                    e.preventDefault();
+                                    e.stopPropagation();
+                                    removeCustomGuide(cg.id);
+                                  }}
+                                >
+                                  <rect
+                                    x={metricsViewMinX + metricsViewWidth - 180}
+                                    y={-cg.value - 22}
+                                    width={166}
+                                    height={36}
+                                    rx={7}
+                                    fill="#0891B2"
+                                  />
+                                  <text
+                                    x={metricsViewMinX + metricsViewWidth - 97}
+                                    y={-cg.value + 3}
+                                    textAnchor="middle"
+                                    fontSize="20"
+                                    fontWeight="bold"
+                                    fill="#FFFFFF"
+                                  >
+                                    {`Y: ${Math.round(cg.value)}  ×`}
+                                  </text>
+                                </g>
+                              </g>
+                            );
+                          }
+                          return (
+                            <g
+                              key={`metrics-cg-${cg.id}`}
+                              className="cursor-ew-resize"
+                              onPointerDown={(e) =>
+                                startMetricsGuideDrag({ customId: cg.id, axis: 'vertical' }, cg.value, e)
+                              }
+                            >
+                              <line
+                                x1={cg.value}
+                                y1={metricsViewMinY + 30}
+                                x2={cg.value}
+                                y2={metricsViewMinY + metricsViewHeight - 30}
+                                stroke="transparent"
+                                strokeWidth={38}
+                              />
+                              <line
+                                x1={cg.value}
+                                y1={metricsViewMinY + 30}
+                                x2={cg.value}
+                                y2={metricsViewMinY + metricsViewHeight - 30}
+                                stroke="#0891B2"
+                                strokeWidth={4}
+                                strokeDasharray="10 6"
+                              />
+                              <g
+                                className="cursor-pointer"
+                                onPointerDown={(e) => {
+                                  e.preventDefault();
+                                  e.stopPropagation();
+                                  removeCustomGuide(cg.id);
+                                }}
+                              >
+                                <rect
+                                  x={cg.value - 66}
+                                  y={metricsViewMinY + metricsViewHeight - 66}
+                                  width={132}
+                                  height={36}
+                                  rx={7}
+                                  fill="#0891B2"
+                                />
+                                <text
+                                  x={cg.value}
+                                  y={metricsViewMinY + metricsViewHeight - 40}
+                                  textAnchor="middle"
+                                  fontSize="20"
+                                  fontWeight="bold"
+                                  fill="#FFFFFF"
+                                >
+                                  {`X: ${Math.round(cg.value)} ×`}
+                                </text>
+                              </g>
+                            </g>
+                          );
+                        })}
+                      </>
+                    )}
 
                     {/* Visual Left Neighbor Ghost Glyph */}
                     {neighborPreview.visualLeftGlyph && (() => {
@@ -2285,8 +3127,8 @@ export const GlyphContourEditor: React.FC<GlyphContourEditorProps> = ({
 
                 <p className="text-xs text-zinc-600 text-center">
                   {tr(
-                    'גרור את גוף האות להזזתה בגובה ובמיקום, או גרור את הקווים הכחולים בצדדים לקביעת הרווח מימין ומשמאל.',
-                    'Drag the glyph body to move its position/height, or drag the blue side walls to set left and right bearings.'
+                    'גרור כל קו עזר (עליון, גג, בסיס, תחתית או קווים שהוספת), את גוף האות, או את הקווים הכחולים בצדדים לרווחים.',
+                    'Drag any guide line (Ascender, Cap-Height, Baseline, Descender, or custom guides), the glyph body, or the blue side walls.'
                   )}
                 </p>
               </div>

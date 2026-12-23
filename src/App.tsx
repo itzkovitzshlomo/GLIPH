@@ -105,6 +105,7 @@ import type {
   GlyphSubstitutionRule,
   ImageCleanupSettings,
   KerningPair,
+  TypographicGuides,
   VectorSmoothSettings,
 } from './types/font';
 
@@ -282,6 +283,13 @@ export default function App() {
   const [processError, setProcessError] = useState<string | null>(null);
 
   const [editingGlyphId, setEditingGlyphId] = useState<string | null>(null);
+  const [guides, setGuides] = useState<TypographicGuides>({
+    ascender: 880,
+    capHeight: DEFAULT_SMOOTH.targetCapHeight,
+    baseline: 0,
+    descender: -220,
+    customGuides: [],
+  });
 
   const [kerningPairs, setKerningPairs] = useState<KerningPair[]>([]);
   const [gsubRules, setGsubRules] = useState<GlyphSubstitutionRule[]>([]);
@@ -1804,6 +1812,44 @@ export default function App() {
     setCompiled(null);
   };
 
+  const handleShiftAllGlyphsBaseline = (deltaY: number) => {
+    const roundedDelta = Math.round(deltaY);
+    if (!Number.isFinite(roundedDelta) || roundedDelta === 0 || glyphs.length === 0) return;
+    pushUndoSnapshot('shift-all-baseline');
+    setGlyphs((prev) =>
+      prev.map((g, idx) => {
+        const nextOffset = Math.max(-600, Math.min(700, Math.round(g.verticalOffset + roundedDelta)));
+        verticalOffsetsRef.current[idx] = nextOffset;
+        const nextGlyph: ExtractedGlyph = { ...g, verticalOffset: nextOffset };
+        if (isRasterGlyph(nextGlyph)) {
+          const updatedRaster = updateRasterGlyphMetrics(
+            nextGlyph,
+            nextGlyph.customSmooth ?? smooth
+          );
+          nextGlyph.rasterFrame = updatedRaster.rasterFrame;
+          nextGlyph.rightSideBearing = updatedRaster.rightSideBearing;
+        } else {
+          const rebuilt = rebuildFontPathD(nextGlyph, nextGlyph.customSmooth ?? smooth);
+          nextGlyph.fontPathD = rebuilt.fontPathD;
+          nextGlyph.rightSideBearing = rebuilt.resolvedRightSideBearing;
+        }
+        return nextGlyph;
+      })
+    );
+    setGuides((prev) => ({
+      ascender: Math.max(-450, Math.min(1200, prev.ascender + roundedDelta)),
+      capHeight: Math.max(-450, Math.min(1200, prev.capHeight + roundedDelta)),
+      baseline: 0,
+      descender: Math.max(-600, Math.min(900, prev.descender + roundedDelta)),
+      customGuides: prev.customGuides.map((cg) =>
+        cg.axis === 'horizontal'
+          ? { ...cg, value: Math.max(-600, Math.min(1200, cg.value + roundedDelta)) }
+          : cg
+      ),
+    }));
+    setCompiled(null);
+  };
+
   const handleToggleContour = (glyphId: string, contourId: string) => {
     pushUndoSnapshot(`toggle-contour:${glyphId}`);
     setGlyphs((prev) =>
@@ -3059,7 +3105,7 @@ export default function App() {
                 ? tr(`התקן v${desktopUpdater.availableVersion}`, `Install v${desktopUpdater.availableVersion}`)
                 : desktopUpdater?.status === 'available'
                   ? tr(`עדכון v${desktopUpdater.availableVersion}`, `Update v${desktopUpdater.availableVersion}`)
-                  : `v${desktopUpdater?.currentVersion || '1.7.0'}`}
+                  : `v${desktopUpdater?.currentVersion || '1.9.0'}`}
             </span>
           </button>
         </div>
@@ -3297,6 +3343,9 @@ export default function App() {
             onSplitGlyph={handleSplitGlyph}
             onMergeWithNext={handleMergeWithNext}
             onDeleteGlyph={handleDeleteGlyph}
+            guides={guides}
+            onChangeGuides={setGuides}
+            onShiftAllGlyphsBaseline={handleShiftAllGlyphsBaseline}
           />
         )}
 
@@ -3453,7 +3502,7 @@ export default function App() {
             )}
           </span>
           <span className="text-[#525252] hidden sm:inline">|</span>
-          <span>GlyphCraft v{desktopUpdater?.currentVersion || '1.7.0'}</span>
+          <span>GlyphCraft v{desktopUpdater?.currentVersion || '1.9.0'}</span>
         </div>
       </footer>
 
@@ -3502,6 +3551,9 @@ export default function App() {
           onSplitGlyph={handleSplitGlyph}
           onMergeWithNext={handleMergeWithNext}
           onAutoOptimizeGlyphSpacing={handleAutoOptimizeSingleGlyphSpacing}
+          guides={guides}
+          onChangeGuides={setGuides}
+          onShiftAllGlyphsBaseline={handleShiftAllGlyphsBaseline}
         />
       )}
 

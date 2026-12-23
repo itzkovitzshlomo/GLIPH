@@ -29,7 +29,7 @@ import { computeFontCoverage, type FontCoverageReport } from '../lib/glyphCovera
 import { useI18n } from '../lib/i18n';
 import { UnicodeCharPickerModal } from './UnicodeCharPickerModal';
 import type { SplitAxis, SplitDirection } from '../lib/glyphExtractor';
-import type { ExtractedGlyph, VectorSmoothSettings } from '../types/font';
+import type { ExtractedGlyph, TypographicGuides, VectorSmoothSettings } from '../types/font';
 
 const HEBREW_22 = Array.from('אבגדהוזחטיכלמנסעפצקרשת');
 const HEBREW_5_SOFIOT = Array.from('ךםןףץ');
@@ -58,6 +58,9 @@ interface StageGlyphGridProps {
   ) => void;
   onMergeWithNext: (glyphId: string) => void;
   onDeleteGlyph: (glyphId: string) => void;
+  guides?: TypographicGuides;
+  onChangeGuides?: (next: TypographicGuides) => void;
+  onShiftAllGlyphsBaseline?: (deltaY: number) => void;
 }
 
 export const StageGlyphGrid: React.FC<StageGlyphGridProps> = ({
@@ -79,6 +82,9 @@ export const StageGlyphGrid: React.FC<StageGlyphGridProps> = ({
   onSplitGlyph,
   onMergeWithNext,
   onDeleteGlyph,
+  guides: externalGuides,
+  onChangeGuides,
+  onShiftAllGlyphsBaseline,
 }) => {
   const { tr } = useI18n();
   const [selectedId, setSelectedId] = useState<string>(glyphs[0]?.id ?? '');
@@ -91,7 +97,55 @@ export const StageGlyphGrid: React.FC<StageGlyphGridProps> = ({
   const [customSequence, setCustomSequence] = useState('');
   const [nudgeStep, setNudgeStep] = useState<number>(15);
   const [pickerTargetGlyphId, setPickerTargetGlyphId] = useState<string | null>(null);
+  const [localGuides, setLocalGuides] = useState<TypographicGuides>({
+    ascender: 880,
+    capHeight: smoothSettings.targetCapHeight,
+    baseline: 0,
+    descender: -220,
+    customGuides: [],
+  });
   const bulkMenuRef = useRef<HTMLDivElement>(null);
+  const inspectorSvgRef = useRef<SVGSVGElement>(null);
+  const guideDragRef = useRef<{
+    target: 'ascender' | 'capHeight' | 'baseline' | 'descender' | { customId: string; axis: 'horizontal' | 'vertical' };
+    startX: number;
+    startY: number;
+    initVal: number;
+    moved: boolean;
+  } | null>(null);
+
+  const guides = externalGuides ?? localGuides;
+  const updateGuides = (updater: (prev: TypographicGuides) => TypographicGuides) => {
+    if (onChangeGuides) {
+      onChangeGuides(updater(guides));
+    } else {
+      setLocalGuides(updater);
+    }
+  };
+  const setGuideValue = (
+    target: 'ascender' | 'capHeight' | 'baseline' | 'descender' | { customId: string; axis: 'horizontal' | 'vertical' },
+    nextVal: number
+  ) => {
+    const clamped =
+      typeof target === 'string'
+        ? Math.max(-500, Math.min(1150, Math.round(nextVal)))
+        : target.axis === 'horizontal'
+        ? Math.max(-550, Math.min(1150, Math.round(nextVal)))
+        : Math.max(-500, Math.min(1400, Math.round(nextVal)));
+    updateGuides((prev) => {
+      if (typeof target === 'string') return { ...prev, [target]: clamped };
+      return {
+        ...prev,
+        customGuides: prev.customGuides.map((g) => (g.id === target.customId ? { ...g, value: clamped } : g)),
+      };
+    });
+  };
+  const guidesModified =
+    guides.ascender !== 880 ||
+    guides.capHeight !== smoothSettings.targetCapHeight ||
+    guides.baseline !== 0 ||
+    guides.descender !== -220 ||
+    guides.customGuides.length > 0;
 
   useEffect(() => {
     if (!showBulkMenu) return;
@@ -649,23 +703,60 @@ export const StageGlyphGrid: React.FC<StageGlyphGridProps> = ({
                       <svg viewBox={`${vbMinX} -920 ${vbWidth} 1200`} className="w-full h-full">
                         <line
                           x1={vbMinX}
-                          y1={-700}
+                          y1={-guides.capHeight}
                           x2={vbMinX + vbWidth}
-                          y2={-700}
-                          stroke="#93C5FD"
+                          y2={-guides.capHeight}
+                          stroke="#2563EB"
                           strokeWidth={6}
                           strokeDasharray="18 14"
                           opacity={0.75}
                         />
+                        {guides.baseline !== 0 && (
+                          <line
+                            x1={vbMinX}
+                            y1={0}
+                            x2={vbMinX + vbWidth}
+                            y2={0}
+                            stroke="#22C55E"
+                            strokeWidth={4}
+                            strokeDasharray="16 12"
+                            opacity={0.35}
+                          />
+                        )}
                         <line
                           x1={vbMinX}
-                          y1={0}
+                          y1={-guides.baseline}
                           x2={vbMinX + vbWidth}
-                          y2={0}
-                          stroke="#22C55E"
-                          strokeWidth={7}
-                          opacity={0.55}
+                          y2={-guides.baseline}
+                          stroke={guides.baseline !== 0 ? '#059669' : '#22C55E'}
+                          strokeWidth={guides.baseline !== 0 ? 10 : 7}
+                          strokeDasharray={guides.baseline !== 0 ? '20 12' : undefined}
+                          opacity={guides.baseline !== 0 ? 0.9 : 0.55}
                         />
+                        {guides.ascender !== 880 && (
+                          <line
+                            x1={vbMinX}
+                            y1={-guides.ascender}
+                            x2={vbMinX + vbWidth}
+                            y2={-guides.ascender}
+                            stroke="#60A5FA"
+                            strokeWidth={5}
+                            strokeDasharray="14 10"
+                            opacity={0.7}
+                          />
+                        )}
+                        {guides.descender !== -220 && (
+                          <line
+                            x1={vbMinX}
+                            y1={-guides.descender}
+                            x2={vbMinX + vbWidth}
+                            y2={-guides.descender}
+                            stroke="#EF4444"
+                            strokeWidth={5}
+                            strokeDasharray="14 10"
+                            opacity={0.7}
+                          />
+                        )}
                         <line
                           x1={0}
                           y1={-900}
@@ -837,11 +928,19 @@ export const StageGlyphGrid: React.FC<StageGlyphGridProps> = ({
               </div>
 
               <div
-                onClick={() => onOpenContourEditor(selectedGlyph.id)}
+                onClick={() => {
+                  if (guideDragRef.current?.moved) {
+                    guideDragRef.current = null;
+                    return;
+                  }
+                  onOpenContourEditor(selectedGlyph.id);
+                }}
                 title={
-                  selectedIsRaster
-                    ? tr('לחץ לפתיחת עורך המיקום והמרווחים', 'Click to open position & spacing editor')
-                    : tr('לחץ לפתיחת עורך הנקודות המלא', 'Click to open full anchor & contour editor')
+                  effectiveInspectorView === 'vector'
+                    ? tr('גרור כל קו עזר להזזתו, או לחץ לפתיחת העורך המלא', 'Drag any guide line to move it, or click to open the full editor')
+                    : selectedIsRaster
+                      ? tr('לחץ לפתיחת עורך המיקום והמרווחים', 'Click to open position & spacing editor')
+                      : tr('לחץ לפתיחת עורך הנקודות המלא', 'Click to open full anchor & contour editor')
                 }
                 className={`h-48 rounded-lg border border-zinc-200 flex items-center justify-center p-4 cursor-pointer hover:border-[#2563EB] transition-colors ${
                   effectiveInspectorView === 'source' ? 'raster-checker-bg' : 'vector-grid-bg'
@@ -866,18 +965,101 @@ export const StageGlyphGrid: React.FC<StageGlyphGridProps> = ({
                     const minX = Math.min(
                       -120,
                       Math.floor(selectedGlyph.leftSideBearing) - 60,
-                      b && b.valid ? Math.floor(b.minX) - 60 : -120
+                      b && b.valid ? Math.floor(b.minX) - 60 : -120,
+                      ...guides.customGuides.filter((g) => g.axis === 'vertical').map((g) => g.value - 60)
                     );
                     const maxX = Math.max(
                       selectedGlyph.advanceWidth + 120,
-                      b && b.valid ? Math.ceil(b.maxX) + 60 : selectedGlyph.advanceWidth + 120
+                      b && b.valid ? Math.ceil(b.maxX) + 60 : selectedGlyph.advanceWidth + 120,
+                      ...guides.customGuides.filter((g) => g.axis === 'vertical').map((g) => g.value + 60)
                     );
                     const width = Math.max(920, maxX - minX);
-                    const minY = Math.min(-940, b && b.valid ? Math.floor(-b.maxY) - 80 : -940);
-                    const maxY = Math.max(300, b && b.valid ? Math.ceil(-b.minY) + 80 : 300);
+                    const allHY = [
+                      guides.ascender,
+                      guides.capHeight,
+                      guides.baseline,
+                      guides.descender,
+                      ...guides.customGuides.filter((g) => g.axis === 'horizontal').map((g) => g.value),
+                    ];
+                    const minY = Math.min(
+                      -940,
+                      ...allHY.map((y) => Math.floor(-y) - 90),
+                      b && b.valid ? Math.floor(-b.maxY) - 80 : -940
+                    );
+                    const maxY = Math.max(
+                      300,
+                      ...allHY.map((y) => Math.ceil(-y) + 90),
+                      b && b.valid ? Math.ceil(-b.minY) + 80 : 300
+                    );
                     const height = Math.max(1240, maxY - minY);
+
+                    const mapClientPt = (clientX: number, clientY: number) => {
+                      const svg = inspectorSvgRef.current;
+                      if (!svg) return null;
+                      const ctm = svg.getScreenCTM();
+                      if (ctm) {
+                        const pt = svg.createSVGPoint();
+                        pt.x = clientX;
+                        pt.y = clientY;
+                        const m = pt.matrixTransform(ctm.inverse());
+                        return { x: m.x, y: m.y };
+                      }
+                      const rect = svg.getBoundingClientRect();
+                      if (rect.width <= 0 || rect.height <= 0) return null;
+                      return {
+                        x: minX + ((clientX - rect.left) / rect.width) * width,
+                        y: minY + ((clientY - rect.top) / rect.height) * height,
+                      };
+                    };
+
+                    const beginGuideDrag = (
+                      target: 'ascender' | 'capHeight' | 'baseline' | 'descender' | { customId: string; axis: 'horizontal' | 'vertical' },
+                      initVal: number,
+                      e: React.PointerEvent<SVGElement>
+                    ) => {
+                      const pt = mapClientPt(e.clientX, e.clientY);
+                      if (!pt) return;
+                      e.preventDefault();
+                      e.stopPropagation();
+                      inspectorSvgRef.current?.setPointerCapture(e.pointerId);
+                      guideDragRef.current = {
+                        target,
+                        startX: pt.x,
+                        startY: pt.y,
+                        initVal,
+                        moved: false,
+                      };
+                    };
+
                     return (
-                      <svg viewBox={`${minX} ${minY} ${width} ${height}`} className="w-full h-full">
+                      <svg
+                        ref={inspectorSvgRef}
+                        viewBox={`${minX} ${minY} ${width} ${height}`}
+                        className="w-full h-full touch-none"
+                        onPointerMove={(e) => {
+                          const drag = guideDragRef.current;
+                          if (!drag) return;
+                          const pt = mapClientPt(e.clientX, e.clientY);
+                          if (!pt) return;
+                          if (typeof drag.target !== 'string' && drag.target.axis === 'vertical') {
+                            const dx = pt.x - drag.startX;
+                            if (Math.abs(dx) > 4) drag.moved = true;
+                            setGuideValue(drag.target, drag.initVal + dx);
+                          } else {
+                            const dy = pt.y - drag.startY;
+                            if (Math.abs(dy) > 4) drag.moved = true;
+                            setGuideValue(drag.target, drag.initVal - dy);
+                          }
+                        }}
+                        onPointerUp={() => {
+                          if (guideDragRef.current && !guideDragRef.current.moved) {
+                            guideDragRef.current = null;
+                          }
+                        }}
+                        onPointerCancel={() => {
+                          guideDragRef.current = null;
+                        }}
+                      >
                         <rect
                           x={0}
                           y={minY + 30}
@@ -885,24 +1067,19 @@ export const StageGlyphGrid: React.FC<StageGlyphGridProps> = ({
                           height={height - 60}
                           fill="rgba(37, 99, 235, 0.045)"
                         />
-                        <line
-                          x1={minX}
-                          y1={-smoothSettings.targetCapHeight}
-                          x2={minX + width}
-                          y2={-smoothSettings.targetCapHeight}
-                          stroke="#93C5FD"
-                          strokeWidth={5}
-                          strokeDasharray="16 12"
-                        />
-                        <line
-                          x1={minX}
-                          y1={0}
-                          x2={minX + width}
-                          y2={0}
-                          stroke="#22C55E"
-                          strokeWidth={6}
-                          opacity={0.75}
-                        />
+                        {guides.baseline !== 0 && (
+                          <line
+                            x1={minX}
+                            y1={0}
+                            x2={minX + width}
+                            y2={0}
+                            stroke="#22C55E"
+                            strokeWidth={4}
+                            strokeDasharray="14 10"
+                            opacity={0.4}
+                            pointerEvents="none"
+                          />
+                        )}
                         <line
                           x1={0}
                           y1={minY + 30}
@@ -941,6 +1118,69 @@ export const StageGlyphGrid: React.FC<StageGlyphGridProps> = ({
                             <path d={selectedGlyph.fontPathD} fill="#09090B" fillRule="evenodd" />
                           </g>
                         )}
+                        {/* All Draggable Core Horizontal Guides */}
+                        {(
+                          [
+                            { key: 'ascender' as const, y: guides.ascender, color: '#60A5FA', dash: '14 10', w: 6 },
+                            { key: 'capHeight' as const, y: guides.capHeight, color: '#2563EB', dash: '16 10', w: 7 },
+                            { key: 'baseline' as const, y: guides.baseline, color: guides.baseline !== 0 ? '#059669' : '#22C55E', dash: guides.baseline !== 0 ? '20 12' : undefined, w: guides.baseline !== 0 ? 11 : 7 },
+                            { key: 'descender' as const, y: guides.descender, color: '#EF4444', dash: '14 10', w: 6 },
+                          ]
+                        ).map((gl) => (
+                          <g
+                            key={`insp-gl-${gl.key}`}
+                            className="cursor-ns-resize"
+                            onClick={(e) => e.stopPropagation()}
+                            onPointerDown={(e) => beginGuideDrag(gl.key, gl.y, e)}
+                          >
+                            <line
+                              x1={minX}
+                              y1={-gl.y}
+                              x2={minX + width}
+                              y2={-gl.y}
+                              stroke="transparent"
+                              strokeWidth={80}
+                            />
+                            <line
+                              x1={minX}
+                              y1={-gl.y}
+                              x2={minX + width}
+                              y2={-gl.y}
+                              stroke={gl.color}
+                              strokeWidth={gl.w}
+                              strokeDasharray={gl.dash}
+                              opacity={0.9}
+                            />
+                          </g>
+                        ))}
+                        {/* Draggable Custom Guides */}
+                        {guides.customGuides.map((cg) =>
+                          cg.axis === 'horizontal' ? (
+                            <g
+                              key={`insp-cg-${cg.id}`}
+                              className="cursor-ns-resize"
+                              onClick={(e) => e.stopPropagation()}
+                              onPointerDown={(e) =>
+                                beginGuideDrag({ customId: cg.id, axis: 'horizontal' }, cg.value, e)
+                              }
+                            >
+                              <line x1={minX} y1={-cg.value} x2={minX + width} y2={-cg.value} stroke="transparent" strokeWidth={75} />
+                              <line x1={minX} y1={-cg.value} x2={minX + width} y2={-cg.value} stroke="#0891B2" strokeWidth={6} strokeDasharray="12 8" opacity={0.9} />
+                            </g>
+                          ) : (
+                            <g
+                              key={`insp-cg-${cg.id}`}
+                              className="cursor-ew-resize"
+                              onClick={(e) => e.stopPropagation()}
+                              onPointerDown={(e) =>
+                                beginGuideDrag({ customId: cg.id, axis: 'vertical' }, cg.value, e)
+                              }
+                            >
+                              <line x1={cg.value} y1={minY} x2={cg.value} y2={minY + height} stroke="transparent" strokeWidth={75} />
+                              <line x1={cg.value} y1={minY} x2={cg.value} y2={minY + height} stroke="#0891B2" strokeWidth={6} strokeDasharray="12 8" opacity={0.9} />
+                            </g>
+                          )
+                        )}
                       </svg>
                     );
                   })()
@@ -964,6 +1204,94 @@ export const StageGlyphGrid: React.FC<StageGlyphGridProps> = ({
                       fillRule="evenodd"
                     />
                   </svg>
+                )}
+              </div>
+
+              {/* Compact All-Guides Quick Controls */}
+              <div className="bg-zinc-50 border border-zinc-200 rounded-lg px-2 py-2 space-y-1.5 text-[11px]">
+                <div className="flex items-center justify-between gap-1">
+                  <span className="font-semibold text-zinc-800">
+                    {tr('קווי עזר (גרור או לחץ ליישור):', 'Guides (drag or click to align):')}
+                  </span>
+                  {guidesModified && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        updateGuides(() => ({
+                          ascender: 880,
+                          capHeight: smoothSettings.targetCapHeight,
+                          baseline: 0,
+                          descender: -220,
+                          customGuides: [],
+                        }))
+                      }
+                      className="px-1.5 py-0.5 rounded border border-zinc-300 bg-white hover:bg-zinc-100 text-zinc-700 flex items-center gap-0.5"
+                      title={tr('אפס קווי עזר', 'Reset guides')}
+                    >
+                      <RotateCcw className="w-3 h-3" />
+                      <span>{tr('אפס', 'Reset')}</span>
+                    </button>
+                  )}
+                </div>
+                <div className="grid grid-cols-2 gap-1">
+                  {(
+                    [
+                      { key: 'ascender' as const, label: tr('עליון', 'Asc'), cls: 'border-sky-300 bg-sky-50/70 text-sky-900', edge: 'top' as const },
+                      { key: 'capHeight' as const, label: tr('גג', 'Cap'), cls: 'border-blue-300 bg-blue-50/70 text-blue-900', edge: 'top' as const },
+                      { key: 'baseline' as const, label: tr('בסיס', 'Base'), cls: 'border-emerald-300 bg-emerald-50/70 text-emerald-900', edge: 'bottom' as const },
+                      { key: 'descender' as const, label: tr('תחתית', 'Desc'), cls: 'border-red-300 bg-red-50/70 text-red-900', edge: 'bottom' as const },
+                    ]
+                  ).map((gi) => (
+                    <div key={gi.key} className={`flex items-center justify-between gap-1 px-1.5 py-0.5 rounded border ${gi.cls}`}>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const b =
+                            selectedIsRaster && selectedGlyph.rasterFrame
+                              ? { ...selectedGlyph.rasterFrame, valid: true }
+                              : selectedGlyph.fontPathD
+                              ? measureSvgPathBounds(selectedGlyph.fontPathD)
+                              : null;
+                          if (b && b.valid) {
+                            const cur = gi.edge === 'top' ? b.maxY : b.minY;
+                            const delta = Math.round(guides[gi.key] - cur);
+                            const nextV = Math.max(-600, Math.min(700, Math.round(selectedGlyph.verticalOffset) + delta));
+                            onUpdateGlyph(selectedGlyph.id, { verticalOffset: nextV });
+                            setInspectorView('vector');
+                          }
+                        }}
+                        className="font-semibold hover:underline"
+                        title={tr(`יישר את האות לקו ${gi.label}`, `Align glyph to ${gi.label}`)}
+                      >
+                        {gi.label}
+                      </button>
+                      <input
+                        type="number"
+                        min={-500}
+                        max={1150}
+                        step={5}
+                        value={guides[gi.key]}
+                        onChange={(e) => {
+                          const n = Number(e.target.value);
+                          if (!Number.isFinite(n)) return;
+                          setGuideValue(gi.key, n);
+                          setInspectorView('vector');
+                        }}
+                        dir="ltr"
+                        className="w-12 px-1 py-0.5 rounded border border-white/80 bg-white text-center font-mono tabular-nums text-[10px] text-zinc-900 focus:outline-none focus:border-zinc-500"
+                        aria-label={gi.label}
+                      />
+                    </div>
+                  ))}
+                </div>
+                {guides.baseline !== 0 && onShiftAllGlyphsBaseline && (
+                  <button
+                    type="button"
+                    onClick={() => onShiftAllGlyphsBaseline(-guides.baseline)}
+                    className="w-full py-1 px-2 text-[11px] font-medium bg-emerald-600 hover:bg-emerald-700 text-white rounded whitespace-nowrap"
+                  >
+                    {tr('קבע קו בסיס זה כ-0 לכל הפונט', 'Set this baseline as 0 for all')}
+                  </button>
                 )}
               </div>
             </div>

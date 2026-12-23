@@ -174,3 +174,17 @@ export interface CompileFontResponse {
   cssSnippet: string;
   qaReport?: FontQaReport;
 }
+
+export interface CustomGuideLine {
+  id: string;
+  axis: 'horizontal' | 'vertical';
+  value: number; // Font UPM coordinate (Y-up for horizontal, X for vertical)
+}
+
+export interface TypographicGuides {
+  ascender: number;
+  capHeight: number;
+  baseline: number;
+  descender: number;
+  customGuides: CustomGuideLine[];
+}
