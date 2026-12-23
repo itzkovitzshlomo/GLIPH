@@ -4,8 +4,10 @@ import type {
   FontBuildMode,
   FontMetadata,
   GlyphContour,
+  GlyphSubstitutionRule,
   ImageCleanupSettings,
   KerningPair,
+  OpenTypeFeatureTag,
   RasterGlyphFrame,
   RasterGlyphMask,
   VectorSmoothSettings,
@@ -31,6 +33,7 @@ export interface GlyphCraftProjectFileV1 {
   smooth: VectorSmoothSettings;
   glyphs: ExtractedGlyph[];
   kerningPairs: KerningPair[];
+  gsubRules?: GlyphSubstitutionRule[];
   sourceDataUrl: string | null;
   untouchedSourceDataUrl: string | null;
 }
@@ -48,6 +51,7 @@ export interface BuildProjectFileInput {
   smooth: VectorSmoothSettings;
   glyphs: ExtractedGlyph[];
   kerningPairs: KerningPair[];
+  gsubRules?: GlyphSubstitutionRule[];
   sourceDataUrl: string | null;
   untouchedSourceDataUrl: string | null;
 }
@@ -145,6 +149,7 @@ export function serializeProjectToGlyphCraftJson(input: BuildProjectFileInput): 
     smooth: { ...DEFAULT_SMOOTH, ...input.smooth },
     glyphs: input.glyphs,
     kerningPairs: input.kerningPairs,
+    gsubRules: Array.isArray(input.gsubRules) ? input.gsubRules : [],
     sourceDataUrl: input.sourceDataUrl,
     untouchedSourceDataUrl: input.untouchedSourceDataUrl,
   };
@@ -178,6 +183,8 @@ export function parseGlyphCraftProjectJson(rawText: string): GlyphCraftProjectFi
       char: typeof g.char === 'string' && g.char.length > 0 ? g.char : '?',
       unicode: clampInt(g.unicode, 0, 1114111, 63),
       name: typeof g.name === 'string' && g.name ? g.name : `glyph_${idx}`,
+      isAlternate: Boolean(g.isAlternate),
+      alternateLabel: typeof g.alternateLabel === 'string' ? g.alternateLabel : undefined,
       glyphMode,
       bbox: {
         x: clampNum(rawBox.x, 0, 40000, 0),
@@ -273,6 +280,26 @@ export function parseGlyphCraftProjectJson(rawText: string): GlyphCraftProjectFi
       ? 'raster'
       : 'vector';
 
+  const validTags = new Set<OpenTypeFeatureTag>(['liga', 'dlig', 'calt', 'salt', 'swsh', 'fina']);
+  const rawGsubRules = Array.isArray(obj.gsubRules) ? obj.gsubRules : [];
+  const gsubRules: GlyphSubstitutionRule[] = rawGsubRules
+    .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
+    .map((r, idx) => {
+      const feature =
+        typeof r.feature === 'string' && validTags.has(r.feature as OpenTypeFeatureTag)
+          ? (r.feature as OpenTypeFeatureTag)
+          : 'liga';
+      return {
+        id: typeof r.id === 'string' && r.id ? r.id : `gsub_${idx}`,
+        feature,
+        sequence: typeof r.sequence === 'string' ? r.sequence : '',
+        targetGlyphId: typeof r.targetGlyphId === 'string' ? r.targetGlyphId : '',
+        enabled: r.enabled !== false,
+        note: typeof r.note === 'string' ? r.note : undefined,
+      };
+    })
+    .filter((r) => r.sequence.length > 0 && r.targetGlyphId.length > 0);
+
   return {
     format: GLYPHCRAFT_FORMAT_ID,
     version: Number(obj.version ?? GLYPHCRAFT_FORMAT_VERSION),
@@ -289,6 +316,7 @@ export function parseGlyphCraftProjectJson(rawText: string): GlyphCraftProjectFi
     smooth: { ...DEFAULT_SMOOTH, ...smoothIn },
     glyphs,
     kerningPairs,
+    gsubRules,
     sourceDataUrl: typeof obj.sourceDataUrl === 'string' ? obj.sourceDataUrl : null,
     untouchedSourceDataUrl:
       typeof obj.untouchedSourceDataUrl === 'string' ? obj.untouchedSourceDataUrl : null,

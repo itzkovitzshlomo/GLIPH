@@ -7,7 +7,7 @@ import type {
   VectorSmoothSettings,
 } from '../src/types/font.ts';
 
-export type StudioTab = 'upload' | 'glyphs' | 'kerning' | 'preview' | 'export';
+export type StudioTab = 'upload' | 'glyphs' | 'kerning' | 'alternates' | 'preview' | 'export';
 
 export interface McpWorkspaceSnapshot {
   projectName: string;

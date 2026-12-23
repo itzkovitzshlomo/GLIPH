@@ -31,7 +31,7 @@ export function computeFontCoverage(
   let hasTaamim = false;
 
   for (const g of glyphs) {
-    if (!g.enabled || !g.char) continue;
+    if (!g.enabled || g.isAlternate || !g.char) continue;
     counts.set(g.char, (counts.get(g.char) ?? 0) + 1);
     const cp = g.char.codePointAt(0) ?? 0;
     if (cp >= 0x05b0 && cp <= 0x05c7) hasNiqqud = true;

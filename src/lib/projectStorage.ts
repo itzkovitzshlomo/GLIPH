@@ -19,6 +19,7 @@ import type {
   ExtractedGlyph,
   FontMetadata,
   GlyphContour,
+  GlyphSubstitutionRule,
   ImageCleanupSettings,
   KerningPair,
   VectorSmoothSettings,
@@ -51,6 +52,7 @@ export interface LoadedCloudProject {
   smooth: VectorSmoothSettings;
   glyphs: ExtractedGlyph[];
   kerningPairs: KerningPair[];
+  gsubRules?: GlyphSubstitutionRule[];
   sourceDataUrl: string | null;
 }
 
@@ -65,6 +67,7 @@ export interface SaveProjectPayload {
   smooth: VectorSmoothSettings;
   glyphs: ExtractedGlyph[];
   kerningPairs: KerningPair[];
+  gsubRules?: GlyphSubstitutionRule[];
   sourceDataUrl: string | null;
 }
 
@@ -460,6 +463,14 @@ export async function saveProjectToCloud(payload: SaveProjectPayload): Promise<s
     metadata: serializeMetadata(payload.metadata),
     cleanup: serializeCleanup(payload.cleanup),
     smooth: serializeSmooth(payload.smooth),
+    gsubRules: (payload.gsubRules ?? []).slice(0, 200).map((r) => ({
+      id: sanitizeId(r.id).slice(0, 64),
+      feature: r.feature,
+      sequence: String(r.sequence || '').slice(0, 32),
+      targetGlyphId: String(r.targetGlyphId || '').slice(0, 64),
+      enabled: Boolean(r.enabled),
+      ...(r.note ? { note: String(r.note).slice(0, 120) } : {}),
+    })),
     updatedAt: serverTimestamp(),
   };
 
@@ -524,6 +535,7 @@ export async function saveProjectToCloud(payload: SaveProjectPayload): Promise<s
         metadata: baseProjectData.metadata,
         cleanup: baseProjectData.cleanup,
         smooth: baseProjectData.smooth,
+        gsubRules: baseProjectData.gsubRules,
         updatedAt: serverTimestamp(),
       });
     });
@@ -582,6 +594,12 @@ export async function saveProjectToCloud(payload: SaveProjectPayload): Promise<s
     }
     if (g.customSmooth) {
       glyphData.customSmooth = serializeSmooth(g.customSmooth);
+    }
+    if (g.isAlternate) {
+      glyphData.isAlternate = true;
+    }
+    if (g.alternateLabel) {
+      glyphData.alternateLabel = String(g.alternateLabel).slice(0, 120);
     }
     ops.push((batch) => batch.set(ref, glyphData));
   });
@@ -677,6 +695,8 @@ export async function loadProjectFromCloud(projectId: string): Promise<LoadedClo
         char: String(g.char || '?'),
         unicode: Number(g.unicode ?? 63),
         name: String(g.name || `glyph-${idx}`),
+        ...(g.isAlternate ? { isAlternate: true } : {}),
+        ...(typeof g.alternateLabel === 'string' ? { alternateLabel: g.alternateLabel } : {}),
         bbox: {
           x: Number(bbox.x ?? 0),
           y: Number(bbox.y ?? 0),
@@ -742,6 +762,7 @@ export async function loadProjectFromCloud(projectId: string): Promise<LoadedClo
       smooth: { ...DEFAULT_SMOOTH, ...(pData.smooth as Partial<VectorSmoothSettings>) },
       glyphs,
       kerningPairs,
+      gsubRules: Array.isArray(pData.gsubRules) ? (pData.gsubRules as GlyphSubstitutionRule[]) : [],
       sourceDataUrl,
     };
   } catch (error) {

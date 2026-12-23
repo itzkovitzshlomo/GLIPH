@@ -91,6 +91,8 @@ export function runBinaryFontQa(params: {
   envelope: { xMin: number; yMin: number; xMax: number; yMax: number };
   kernPairCount: number;
   hasGposMarkToBase: boolean;
+  gsubRuleCount?: number;
+  gsubFeatureTags?: string[];
 }): FontQaReport {
   const checks: FontQaCheckItem[] = [];
 
@@ -342,6 +344,19 @@ export function runBinaryFontQa(params: {
     status: hasGpos || params.kernPairCount > 0 || params.hasGposMarkToBase ? 'pass' : 'warn',
     detail: `${params.kernPairCount} זוגות קרנינג${params.hasGposMarkToBase ? ' + ניקוד GPOS Mark-to-Base ו-GDEF' : hasGpos ? ' · טבלת GPOS פעילה לעברית' : ''}`,
   });
+
+  if ((params.gsubRuleCount ?? 0) > 0) {
+    const otfLookups = otfParsed?.tables.gsub?.lookups?.length ?? 0;
+    const ttfLookups = ttfParsed?.tables.gsub?.lookups?.length ?? 0;
+    const tags = (params.gsubFeatureTags ?? []).join(', ');
+    checks.push({
+      id: 'gsub-ligatures',
+      category: 'tables',
+      label: 'טבלת GSUB: ליגטורות, חלופות וסיומות מעוטרות (OpenType)',
+      status: otfLookups > 1 && ttfLookups > 1 ? 'pass' : 'warn',
+      detail: `${params.gsubRuleCount} חוקים פעילים (${tags || 'liga'}) · OTF=${otfLookups} lookups, TTF=${ttfLookups} lookups`,
+    });
+  }
 
   const passedCount = checks.filter((c) => c.status === 'pass').length;
   const warnCount = checks.filter((c) => c.status === 'warn').length;

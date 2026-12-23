@@ -55,11 +55,24 @@ export interface GlyphContour {
   selfIntersectionCount?: number;
 }
 
+export type OpenTypeFeatureTag = 'liga' | 'dlig' | 'calt' | 'salt' | 'swsh' | 'fina';
+
+export interface GlyphSubstitutionRule {
+  id: string;
+  feature: OpenTypeFeatureTag;
+  sequence: string; // e.g. "שנה+", "על+", "המפ+יל", "המפיל++", or plain "אל" / "ל"
+  targetGlyphId: string;
+  enabled: boolean;
+  note?: string;
+}
+
 export interface ExtractedGlyph {
   id: string;
   char: string; // e.g. "א", "A", "1"
   unicode: number; // charCodeAt(0)
-  name: string; // e.g. "uni05D0"
+  name: string; // e.g. "uni05D0" or "lam.swash" or "he_mem_pe.liga"
+  isAlternate?: boolean; // true for swashes / ligatures / stylistic alternates
+  alternateLabel?: string; // optional human note e.g. "שנה+ סיומת מסולסלת"
   glyphMode?: FontBuildMode; // 'vector' (default) or 'raster' (non-vectorized original image)
   bbox: BoundingBox; // in preprocessed upscaled image coordinates
   rowBaselineY: number; // baseline Y in preprocessed image coords
@@ -155,6 +168,8 @@ export interface CompileFontResponse {
   styleName: string;
   glyphCount: number;
   kernPairCount: number;
+  gsubRuleCount?: number;
+  featureCode?: string;
   assets: Record<FontFormat, CompiledFontAsset>;
   cssSnippet: string;
   qaReport?: FontQaReport;

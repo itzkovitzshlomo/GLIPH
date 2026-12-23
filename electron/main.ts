@@ -153,7 +153,7 @@ function readPackageMetadata(): { version: string; defaultRepo: string } {
 
     return { version, defaultRepo };
   } catch {
-    return { version: app.getVersion() || '1.6.0', defaultRepo: '' };
+    return { version: app.getVersion() || '1.7.0', defaultRepo: '' };
   }
 }
 

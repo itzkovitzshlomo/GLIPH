@@ -20,6 +20,7 @@ import {
   Type,
   Undo2,
   Upload,
+  Wand2,
   X,
 } from 'lucide-react';
 import { useI18n } from './lib/i18n';
@@ -87,6 +88,7 @@ import { StageGlyphGrid } from './components/StageGlyphGrid';
 import { StageKerningAndCompare } from './components/StageKerningAndCompare';
 import { StageLiveTester } from './components/StageLiveTester';
 import { StageExportFormats } from './components/StageExportFormats';
+import { StageAlternatesAndLigatures } from './components/StageAlternatesAndLigatures';
 import { GlyphContourEditor } from './components/GlyphContourEditor';
 import { ProjectsModal } from './components/ProjectsModal';
 import { GitHubUpdaterModal } from './components/GitHubUpdaterModal';
@@ -100,16 +102,18 @@ import type {
   FontBuildMode,
   FontMetadata,
   GlyphContour,
+  GlyphSubstitutionRule,
   ImageCleanupSettings,
   KerningPair,
   VectorSmoothSettings,
 } from './types/font';
 
-type StudioTab = 'upload' | 'glyphs' | 'kerning' | 'preview' | 'export';
+type StudioTab = 'upload' | 'glyphs' | 'kerning' | 'alternates' | 'preview' | 'export';
 
 interface AppHistorySnapshot {
   glyphs: ExtractedGlyph[];
   kerningPairs: KerningPair[];
+  gsubRules: GlyphSubstitutionRule[];
   smooth: VectorSmoothSettings;
   metadata: FontMetadata;
   boxes: BoundingBox[];
@@ -280,6 +284,7 @@ export default function App() {
   const [editingGlyphId, setEditingGlyphId] = useState<string | null>(null);
 
   const [kerningPairs, setKerningPairs] = useState<KerningPair[]>([]);
+  const [gsubRules, setGsubRules] = useState<GlyphSubstitutionRule[]>([]);
   const [targetOpticalGap, setTargetOpticalGap] = useState<number>(125);
 
   const [isRecognizingAi, setIsRecognizingAi] = useState(false);
@@ -329,6 +334,7 @@ export default function App() {
   const recognizeSeqRef = useRef(0);
   const localFileInputRef = useRef<HTMLInputElement>(null);
   const appendImageInputRef = useRef<HTMLInputElement>(null);
+  const appendAsAlternatesRef = useRef<boolean>(false);
   const segmentationSigRef = useRef<string>('');
   const smoothTraceSigRef = useRef<string>('');
   const lastSentSourceRef = useRef<string | null | undefined>(undefined);
@@ -338,13 +344,14 @@ export default function App() {
     (): AppHistorySnapshot => ({
       glyphs,
       kerningPairs,
+      gsubRules,
       smooth,
       metadata,
       boxes,
       direction,
       sourceDataUrl,
     }),
-    [glyphs, kerningPairs, smooth, metadata, boxes, direction, sourceDataUrl]
+    [glyphs, kerningPairs, gsubRules, smooth, metadata, boxes, direction, sourceDataUrl]
   );
 
   const restoreSnapshot = useCallback((snap: AppHistorySnapshot) => {
@@ -369,6 +376,7 @@ export default function App() {
 
     setGlyphs(snap.glyphs);
     setKerningPairs(snap.kerningPairs);
+    setGsubRules(snap.gsubRules ?? []);
     setSmooth(snap.smooth);
     setMetadata(snap.metadata);
     setBoxes(snap.boxes);
@@ -905,6 +913,7 @@ export default function App() {
         smooth,
         glyphs,
         kerningPairs,
+        gsubRules,
         sourceDataUrl,
       });
       setCurrentProjectId(savedId);
@@ -958,6 +967,7 @@ export default function App() {
       setGlyphs(loaded.glyphs);
       setBoxes(loaded.glyphs.map((g) => g.bbox));
       setKerningPairs(loaded.kerningPairs);
+      setGsubRules(loaded.gsubRules ?? []);
       setCurrentProjectId(loaded.id);
       setCurrentProjectName(loaded.name);
       setCurrentLocalFilePath(null);
@@ -1034,6 +1044,7 @@ export default function App() {
       setGlyphs(loaded.glyphs);
       setBoxes(loaded.glyphs.map((g) => g.bbox));
       setKerningPairs(loaded.kerningPairs);
+      setGsubRules(loaded.gsubRules ?? []);
       setCurrentProjectId(null);
       setCurrentProjectName(loaded.name);
       setCurrentLocalFilePath(filePath ?? null);
@@ -1103,6 +1114,7 @@ export default function App() {
           smooth,
           glyphs,
           kerningPairs,
+          gsubRules,
           sourceDataUrl,
           untouchedSourceDataUrl,
         },
@@ -1474,6 +1486,9 @@ export default function App() {
           };
         });
 
+        const appendAsAlternates = appendAsAlternatesRef.current;
+        appendAsAlternatesRef.current = false;
+
         // Lock existing glyphs so local offline recognition only labels the newly appended glyphs
         const existingLocked = glyphsRef.current.map((g) => ({
           ...g,
@@ -1482,10 +1497,21 @@ export default function App() {
         const combinedRaw = [...existingLocked, ...addedGlyphs];
         const newIdSet = new Set(addedGlyphs.map((g) => g.id));
 
-        const hits = recognizeGlyphsLocally(combinedRaw, direction, newIdSet);
+        const hits = appendAsAlternates ? [] : recognizeGlyphsLocally(combinedRaw, direction, newIdSet);
         const hitMap = new Map(hits.map((h) => [h.id, h]));
 
+        let altCounter = glyphsRef.current.filter((g) => g.isAlternate).length + 1;
         const combinedLabeled = [...glyphsRef.current, ...addedGlyphs].map((g) => {
+          if (appendAsAlternates && newIdSet.has(g.id)) {
+            const altIdx = altCounter++;
+            return {
+              ...g,
+              isAlternate: true,
+              name: `swash_${altIdx}.liga`,
+              alternateLabel: `${file.name.replace(/\.[^.]+$/, '')} #${altIdx}`,
+              manuallyLabeled: true,
+            };
+          }
           const hit = hitMap.get(g.id);
           if (!hit) return g;
           const cp = hit.char.codePointAt(0) ?? g.unicode;
@@ -1504,7 +1530,7 @@ export default function App() {
         const spaced = combinedLabeled.map((g, idx) => {
           assignedCharsRef.current[idx] = g.char;
           if (!g.enabled) return g;
-          if (isHebrewCombiningMark(g.char)) {
+          if (isHebrewCombiningMark(g.char) && !g.isAlternate) {
             leftBearingsRef.current[idx] = 0;
             rightBearingsRef.current[idx] = 0;
             return { ...g, leftSideBearing: 0, rightSideBearing: 0, advanceWidth: 0 };
@@ -1538,12 +1564,17 @@ export default function App() {
         );
         setCompiled(null);
         setProjectNotice(
-          tr(
-            `נוספו ${addedGlyphs.length} תווים מהתמונה "${file.name}" בלי למחוק את התווים הקודמים.`,
-            `Added ${addedGlyphs.length} characters from "${file.name}" without deleting existing glyphs.`
-          )
+          appendAsAlternates
+            ? tr(
+                `נוספו ${addedGlyphs.length} גליפים חלופיים/סלסולים מהתמונה "${file.name}".`,
+                `Added ${addedGlyphs.length} alternate/swash glyphs from "${file.name}".`
+              )
+            : tr(
+                `נוספו ${addedGlyphs.length} תווים מהתמונה "${file.name}" בלי למחוק את התווים הקודמים.`,
+                `Added ${addedGlyphs.length} characters from "${file.name}" without deleting existing glyphs.`
+              )
         );
-        setActiveTab('glyphs');
+        setActiveTab(appendAsAlternates ? 'alternates' : 'glyphs');
       } catch (err) {
         setProcessError(
           err instanceof Error
@@ -2406,12 +2437,35 @@ export default function App() {
     setCompiled(null);
   };
 
+  const handleDuplicateAsAlternate = useCallback(
+    (sourceGlyphId: string, customName: string): string | null => {
+      const source = glyphsRef.current.find((g) => g.id === sourceGlyphId);
+      if (!source) return null;
+      pushUndoSnapshot('duplicate-alternate');
+      const newId = `alt-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`;
+      const clone: ExtractedGlyph = {
+        ...source,
+        id: newId,
+        name: customName.trim() || `${source.name}.swash`,
+        isAlternate: true,
+        alternateLabel: source.char ? `${source.char} alt` : 'Alternate',
+        manuallyLabeled: true,
+        enabled: true,
+        contours: source.contours.map((c, idx) => ({ ...c, id: `${newId}-c-${idx}` })),
+      };
+      setGlyphs((prev) => [...prev, clone]);
+      setCompiled(null);
+      return newId;
+    },
+    [pushUndoSnapshot]
+  );
+
   const compileCurrentFont = useCallback(async () => {
     if (glyphs.length === 0) return;
     setIsCompiling(true);
     setCompileError(null);
     try {
-      const result = await requestCompileFont(metadata, glyphs, kerningPairs);
+      const result = await requestCompileFont(metadata, glyphs, kerningPairs, gsubRules);
       previewCounterRef.current += 1;
       const slotName = `GlyphCraftPreview_${previewCounterRef.current}`;
       await loadCompiledFontIntoDocument(result, slotName);
@@ -2424,11 +2478,14 @@ export default function App() {
     } finally {
       setIsCompiling(false);
     }
-  }, [glyphs, metadata, kerningPairs]);
+  }, [glyphs, metadata, kerningPairs, gsubRules]);
 
   useEffect(() => {
     if (
-      (activeTab === 'kerning' || activeTab === 'preview' || activeTab === 'export') &&
+      (activeTab === 'kerning' ||
+        activeTab === 'alternates' ||
+        activeTab === 'preview' ||
+        activeTab === 'export') &&
       glyphs.length > 0 &&
       !compiled &&
       !isCompiling
@@ -2656,8 +2713,9 @@ export default function App() {
     { id: 'upload', step: 1, label: tr('תמונה וניקוי', 'Image & Clean') },
     { id: 'glyphs', step: 2, label: tr('אותיות וצורה', 'Glyphs & Shape') },
     { id: 'kerning', step: 3, label: tr('ריווח וקרנינג', 'Spacing & Kern') },
-    { id: 'preview', step: 4, label: tr('בדיקה חיה', 'Live Test') },
-    { id: 'export', step: 5, label: tr('הורדה וייצוא', 'Export') },
+    { id: 'alternates', step: 4, label: tr('ליגטורות וחלופות', 'Ligatures & Alts') },
+    { id: 'preview', step: 5, label: tr('בדיקה חיה', 'Live Test') },
+    { id: 'export', step: 6, label: tr('הורדה וייצוא', 'Export') },
   ];
 
   const hasGlyphs = glyphs.length > 0;
@@ -3001,7 +3059,7 @@ export default function App() {
                 ? tr(`התקן v${desktopUpdater.availableVersion}`, `Install v${desktopUpdater.availableVersion}`)
                 : desktopUpdater?.status === 'available'
                   ? tr(`עדכון v${desktopUpdater.availableVersion}`, `Update v${desktopUpdater.availableVersion}`)
-                  : `v${desktopUpdater?.currentVersion || '1.6.0'}`}
+                  : `v${desktopUpdater?.currentVersion || '1.7.0'}`}
             </span>
           </button>
         </div>
@@ -3078,6 +3136,18 @@ export default function App() {
             }`}
           >
             <AlignHorizontalSpaceAround className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('alternates')}
+            title={tr('ליגטורות, חלופות וסיומות מעוטרות (OpenType)', 'OpenType Ligatures & Swashes')}
+            className={`w-8 h-8 rounded-[3px] flex items-center justify-center transition-colors ${
+              activeTab === 'alternates'
+                ? 'bg-[#1473e6] text-white'
+                : 'text-[#c4c4c4] hover:bg-[#383838] hover:text-white'
+            }`}
+          >
+            <Wand2 className="w-4 h-4" />
           </button>
           <button
             type="button"
@@ -3271,11 +3341,39 @@ export default function App() {
           />
         )}
 
+        {activeTab === 'alternates' && (
+          <StageAlternatesAndLigatures
+            glyphs={glyphs}
+            gsubRules={gsubRules}
+            compiled={compiled}
+            liveFontFamily={liveFontFamily}
+            isCompiling={isCompiling}
+            direction={direction}
+            onChangeGsubRules={(next) => {
+              pushUndoSnapshot('gsub-rules');
+              setGsubRules(next);
+              setCompiled(null);
+            }}
+            onUpdateGlyph={handleUpdateGlyph}
+            onDuplicateAsAlternate={handleDuplicateAsAlternate}
+            onDeleteGlyph={handleDeleteGlyph}
+            onOpenContourEditor={(id) => setEditingGlyphId(id)}
+            onUploadAlternateImage={() => {
+              appendAsAlternatesRef.current = true;
+              appendImageInputRef.current?.click();
+            }}
+            onRecompile={compileCurrentFont}
+            onGoToUpload={() => setActiveTab('upload')}
+            onGoToPreview={() => setActiveTab('preview')}
+          />
+        )}
+
         {activeTab === 'preview' && (
           <StageLiveTester
             compiled={compiled}
             liveFontFamily={liveFontFamily}
             glyphs={glyphs}
+            gsubRules={gsubRules}
             isCompiling={isCompiling}
             compileError={compileError}
             direction={direction}
@@ -3355,7 +3453,7 @@ export default function App() {
             )}
           </span>
           <span className="text-[#525252] hidden sm:inline">|</span>
-          <span>GlyphCraft v{desktopUpdater?.currentVersion || '1.6.0'}</span>
+          <span>GlyphCraft v{desktopUpdater?.currentVersion || '1.7.0'}</span>
         </div>
       </footer>
 

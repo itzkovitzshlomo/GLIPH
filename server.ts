@@ -21,7 +21,7 @@ async function startServer() {
 
   app.post('/api/compile-font', async (req, res) => {
     try {
-      const { metadata, glyphs, kerningPairs } = req.body ?? {};
+      const { metadata, glyphs, kerningPairs, gsubRules } = req.body ?? {};
       if (!metadata || !Array.isArray(glyphs)) {
         res.status(400).json({ error: 'חסרים נתוני פונט או רשימת גליפים תקינה.' });
         return;
@@ -30,7 +30,8 @@ async function startServer() {
       const result = await compileAllFontFormats(
         metadata,
         glyphs,
-        Array.isArray(kerningPairs) ? kerningPairs : []
+        Array.isArray(kerningPairs) ? kerningPairs : [],
+        Array.isArray(gsubRules) ? gsubRules : []
       );
       res.json(result);
     } catch (err) {

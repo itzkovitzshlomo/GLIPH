@@ -120,6 +120,7 @@ export const StageExportFormats: React.FC<StageExportFormatsProps> = ({
 }) => {
   const { tr, isEn } = useI18n();
   const [copiedCss, setCopiedCss] = useState(false);
+  const [copiedFea, setCopiedFea] = useState(false);
   const [isZipping, setIsZipping] = useState(false);
   const [showAdvancedMeta, setShowAdvancedMeta] = useState(false);
   const [showQaDetails, setShowQaDetails] = useState(true);
@@ -130,6 +131,26 @@ export const StageExportFormats: React.FC<StageExportFormatsProps> = ({
     await navigator.clipboard.writeText(compiled.cssSnippet);
     setCopiedCss(true);
     setTimeout(() => setCopiedCss(false), 1800);
+  };
+
+  const handleCopyFea = async () => {
+    if (!compiled?.featureCode) return;
+    await navigator.clipboard.writeText(compiled.featureCode);
+    setCopiedFea(true);
+    setTimeout(() => setCopiedFea(false), 1800);
+  };
+
+  const handleDownloadFea = () => {
+    if (!compiled?.featureCode) return;
+    const blob = new Blob([compiled.featureCode], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'features.fea';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
   const handleDownloadZip = async () => {
@@ -435,7 +456,11 @@ export const StageExportFormats: React.FC<StageExportFormatsProps> = ({
               {compiled ? (
                 <p className="text-xs text-zinc-500 tabular-nums mt-0.5">
                   {compiled.familyName} ({compiled.styleName}) · {compiled.glyphCount} {tr('תווים', 'glyphs')} ·{' '}
-                  {compiled.kernPairCount} {tr('זוגות קרנינג', 'kern pairs')} · UPM {metadata.unitsPerEm} ({metadata.ascender}/{metadata.descender})
+                  {compiled.kernPairCount} {tr('זוגות קרנינג', 'kern pairs')}
+                  {(compiled.gsubRuleCount ?? 0) > 0
+                    ? ` · ${compiled.gsubRuleCount} ${tr('חוקי ליגטורות/חלופות (GSUB)', 'GSUB rules')}`
+                    : ''}
+                  {' '}· UPM {metadata.unitsPerEm} ({metadata.ascender}/{metadata.descender})
                 </p>
               ) : (
                 <p className="text-xs text-zinc-500 mt-0.5">
@@ -690,6 +715,44 @@ export const StageExportFormats: React.FC<StageExportFormatsProps> = ({
               className="p-4 text-xs font-mono text-zinc-800 bg-zinc-50 overflow-x-auto leading-relaxed"
             >
               {compiled.cssSnippet}
+            </pre>
+          </div>
+        )}
+
+        {/* OpenType Feature Code (.fea) when active */}
+        {compiled?.featureCode && (compiled.gsubRuleCount ?? 0) > 0 && (
+          <div className="bg-white border border-zinc-200 rounded-xl overflow-hidden">
+            <div className="px-5 py-3 border-b border-zinc-200 flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-zinc-800">
+                {tr(
+                  `קוד OpenType Feature (.fea) — ${compiled.gsubRuleCount} חוקים מוטמעים ב-GSUB`,
+                  `OpenType Feature Code (.fea) — ${compiled.gsubRuleCount} rules compiled into GSUB`
+                )}
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => void handleCopyFea()}
+                  className="px-2.5 py-1 text-xs font-medium text-zinc-700 hover:text-zinc-900 border border-zinc-200 rounded-md flex items-center gap-1"
+                >
+                  {copiedFea ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
+                  <span>{copiedFea ? tr('הועתק', 'Copied') : tr('העתק', 'Copy')}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleDownloadFea}
+                  className="px-2.5 py-1 text-xs font-medium text-zinc-700 hover:text-zinc-900 border border-zinc-200 rounded-md flex items-center gap-1"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>features.fea</span>
+                </button>
+              </div>
+            </div>
+            <pre
+              dir="ltr"
+              className="p-4 text-xs font-mono text-zinc-800 bg-zinc-50 overflow-x-auto leading-relaxed max-h-64"
+            >
+              {compiled.featureCode}
             </pre>
           </div>
         )}

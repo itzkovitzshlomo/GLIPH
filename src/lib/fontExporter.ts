@@ -5,6 +5,7 @@ import type {
   ExtractedGlyph,
   FontFormat,
   FontMetadata,
+  GlyphSubstitutionRule,
 } from '../types/font';
 
 export function base64ToUint8Array(base64: string): Uint8Array {
@@ -20,19 +21,22 @@ export function base64ToUint8Array(base64: string): Uint8Array {
 export async function requestCompileFont(
   metadata: FontMetadata,
   glyphs: ExtractedGlyph[],
-  kerningPairs: Array<{ leftChar: string; rightChar: string; value: number }> = []
+  kerningPairs: Array<{ leftChar: string; rightChar: string; value: number }> = [],
+  gsubRules: GlyphSubstitutionRule[] = []
 ): Promise<CompileFontResponse> {
   const enabledGlyphs = glyphs
     .filter(
       (g) =>
         g.enabled &&
-        g.char.trim().length > 0 &&
+        (g.char.trim().length > 0 || g.isAlternate) &&
         (g.fontPathD.trim().length > 0 || (g.glyphMode === 'raster' && Boolean(g.rasterDataUrl && g.rasterFrame)))
     )
     .map((g) => ({
+      id: g.id,
       char: g.char,
-      unicode: g.char.codePointAt(0) ?? g.unicode,
+      unicode: g.isAlternate ? g.unicode : g.char.codePointAt(0) ?? g.unicode,
       name: g.name,
+      isAlternate: Boolean(g.isAlternate),
       glyphMode: g.glyphMode ?? 'vector',
       fontPathD: g.fontPathD,
       rasterDataUrl: g.rasterDataUrl,
@@ -52,7 +56,7 @@ export async function requestCompileFont(
   const res = await fetch('/api/compile-font', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ metadata, glyphs: enabledGlyphs, kerningPairs }),
+    body: JSON.stringify({ metadata, glyphs: enabledGlyphs, kerningPairs, gsubRules }),
   });
 
   const data = await res.json();
@@ -114,6 +118,9 @@ export async function downloadCompleteFontBundleZip(
   }
 
   zip.file('stylesheet.css', compiled.cssSnippet);
+  if (compiled.featureCode && (compiled.gsubRuleCount ?? 0) > 0) {
+    zip.file('features.fea', compiled.featureCode);
+  }
 
   const sampleChars = glyphs
     .filter((g) => g.enabled)

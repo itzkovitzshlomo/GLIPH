@@ -8,6 +8,7 @@ import type {
   FontFormat,
   FontMetadata,
   FontQaReport,
+  GlyphSubstitutionRule,
   RasterGlyphFrame,
 } from '../src/types/font.ts';
 import {
@@ -24,19 +25,26 @@ import {
   buildCleanNameTableBytes,
   buildGdefTableBytes,
   buildGposKernTableBytes,
-  buildHebrewGsubTableBytes,
   buildKernTableBytes,
   buildMetaTableBytes,
   type ResolvedBaseAnchor,
   type ResolvedKernPair,
   type ResolvedMarkAnchor,
 } from './kernTables.ts';
+import {
+  buildFullGsubTableBytes,
+  buildOpenTypeFeatureFile,
+  sanitizeOpenTypeGlyphName,
+  type ResolvedGsubRule,
+} from './gsubTables.ts';
 import { runBinaryFontQa } from './fontQa.ts';
 
 export interface GlyphInput {
+  id?: string;
   char: string;
   unicode: number;
   name: string;
+  isAlternate?: boolean;
   glyphMode?: FontBuildMode;
   fontPathD: string;
   rasterDataUrl?: string;
@@ -481,12 +489,15 @@ function patchAndInjectSfntTables(
 export async function compileAllFontFormats(
   metadata: FontMetadata,
   rawGlyphs: GlyphInput[],
-  kerningPairs: KerningPairInput[] = []
+  kerningPairs: KerningPairInput[] = [],
+  gsubRules: GlyphSubstitutionRule[] = []
 ): Promise<{
   familyName: string;
   styleName: string;
   glyphCount: number;
   kernPairCount: number;
+  gsubRuleCount: number;
+  featureCode: string;
   assets: Record<FontFormat, CompiledFontAsset>;
   cssSnippet: string;
   qaReport: FontQaReport;
@@ -510,15 +521,85 @@ export async function compileAllFontFormats(
   const slug = sanitizeFileSlug(familyName);
   const psName = sanitizePostScriptName(familyName, styleName);
 
+  const activeGsubRules = Array.isArray(gsubRules)
+    ? gsubRules.filter((r) => r && r.enabled && typeof r.sequence === 'string' && r.sequence.length > 0 && r.targetGlyphId)
+    : [];
+  const referencedTargetIds = new Set(activeGsubRules.map((r) => r.targetGlyphId));
+
   const seenUnicodes = new Set<number>();
+  const usedGlyphNames = new Set<string>(['.notdef', 'space', 'nbsp', 'uni200F']);
+  const compiledUnicodeByGlyphId = new Map<string, number>();
+  const glyphNameById = new Map<string, string>();
+  const charNameByUnicode = new Map<number, string>();
+  let nextPuaCode = 0xe000;
+
+  const allocUniqueName = (raw: string, fallback: string): string => {
+    const base = sanitizeOpenTypeGlyphName(raw, fallback);
+    if (!usedGlyphNames.has(base)) {
+      usedGlyphNames.add(base);
+      return base;
+    }
+    let idx = 1;
+    while (usedGlyphNames.has(`${base}.${idx}`)) idx++;
+    const unique = `${base}.${idx}`;
+    usedGlyphNames.add(unique);
+    return unique;
+  };
+
   const userGlyphs: GlyphInput[] = [];
+  // First pass: regular (non-alternate) glyphs keep their real Unicode mappings
   for (const g of rawGlyphs) {
+    if (g.isAlternate) continue;
     const hasVector = Boolean(g.fontPathD && g.fontPathD.trim());
     const hasRaster = Boolean(g.rasterDataUrl && g.rasterFrame);
     if (!hasVector && !hasRaster) continue;
-    if (seenUnicodes.has(g.unicode)) continue;
+    if (seenUnicodes.has(g.unicode)) {
+      // If a duplicate glyph is explicitly targeted by a GSUB rule, promote it to a PUA alternate slot
+      if (g.id && referencedTargetIds.has(g.id)) {
+        while (seenUnicodes.has(nextPuaCode) && nextPuaCode <= 0xf8ff) nextPuaCode++;
+        const pua = nextPuaCode++;
+        seenUnicodes.add(pua);
+        const safeName = allocUniqueName(
+          g.name && !g.name.startsWith('uni') ? g.name : `${g.name || 'glyph'}.alt`,
+          `alt_${pua.toString(16).toUpperCase()}`
+        );
+        compiledUnicodeByGlyphId.set(g.id, pua);
+        glyphNameById.set(g.id, safeName);
+        userGlyphs.push({ ...g, unicode: pua, name: safeName, isAlternate: true });
+      }
+      continue;
+    }
     seenUnicodes.add(g.unicode);
-    userGlyphs.push(g);
+    const safeName = allocUniqueName(
+      g.name || `uni${g.unicode.toString(16).toUpperCase().padStart(4, '0')}`,
+      `uni${g.unicode.toString(16).toUpperCase().padStart(4, '0')}`
+    );
+    if (g.id) {
+      compiledUnicodeByGlyphId.set(g.id, g.unicode);
+      glyphNameById.set(g.id, safeName);
+    }
+    charNameByUnicode.set(g.unicode, safeName);
+    userGlyphs.push({ ...g, name: safeName });
+  }
+
+  // Second pass: explicit alternate/swash/ligature glyphs always get unique PUA codepoints
+  for (const g of rawGlyphs) {
+    if (!g.isAlternate) continue;
+    const hasVector = Boolean(g.fontPathD && g.fontPathD.trim());
+    const hasRaster = Boolean(g.rasterDataUrl && g.rasterFrame);
+    if (!hasVector && !hasRaster) continue;
+    while (seenUnicodes.has(nextPuaCode) && nextPuaCode <= 0xf8ff) nextPuaCode++;
+    const pua = nextPuaCode++;
+    seenUnicodes.add(pua);
+    const safeName = allocUniqueName(
+      g.name || `alt_${pua.toString(16).toUpperCase()}`,
+      `alt_${pua.toString(16).toUpperCase()}`
+    );
+    if (g.id) {
+      compiledUnicodeByGlyphId.set(g.id, pua);
+      glyphNameById.set(g.id, safeName);
+    }
+    userGlyphs.push({ ...g, unicode: pua, name: safeName, isAlternate: true });
   }
 
   if (userGlyphs.length === 0) {
@@ -540,20 +621,104 @@ export async function compileAllFontFormats(
           initialEnv.strokeWidthUpm
         )
       : [];
+  for (const cg of companionGlyphs) {
+    seenUnicodes.add(cg.unicode);
+    charNameByUnicode.set(cg.unicode, cg.name);
+  }
+
+  // Ensure '+' (U+002B) trigger glyph exists when any active GSUB rule uses '+'
+  const extraTriggerGlyphs: GlyphInput[] = [];
+  const rulesUsePlus = activeGsubRules.some((r) => r.sequence.includes('+'));
+  if (rulesUsePlus && !seenUnicodes.has(0x002b)) {
+    const stroke = Math.max(36, Math.min(84, Math.round(initialEnv.strokeWidthUpm * 0.85)));
+    const half = Math.round(Math.min(180, Math.max(120, initialEnv.capHeight * 0.24)));
+    const cx = half + 65;
+    const cy = Math.round(initialEnv.capHeight * 0.42);
+    const t = Math.round(stroke / 2);
+    const plusPath = [
+      `M ${cx - t} ${cy - half} L ${cx + t} ${cy - half} L ${cx + t} ${cy - t} L ${cx + half} ${cy - t}`,
+      `L ${cx + half} ${cy + t} L ${cx + t} ${cy + t} L ${cx + t} ${cy + half} L ${cx - t} ${cy + half}`,
+      `L ${cx - t} ${cy + t} L ${cx - half} ${cy + t} L ${cx - half} ${cy - t} L ${cx - t} ${cy - t} Z`,
+    ].join(' ');
+    seenUnicodes.add(0x002b);
+    charNameByUnicode.set(0x002b, 'plus');
+    usedGlyphNames.add('plus');
+    extraTriggerGlyphs.push({
+      char: '+',
+      unicode: 0x002b,
+      name: 'plus',
+      glyphMode: 'vector',
+      fontPathD: plusPath,
+      advanceWidth: cx * 2,
+      leftSideBearing: 65,
+    });
+  }
 
   const niqqudBundle = metadata.includeNiqqudGpos
     ? buildNiqqudAndBaseAnchors(
-        userGlyphs,
+        userGlyphs.filter((g) => !g.isAlternate),
         initialEnv.capHeight,
         initialEnv.strokeWidthUpm
       )
     : null;
+  for (const mg of niqqudBundle?.markGlyphs ?? []) {
+    charNameByUnicode.set(mg.unicode, mg.name);
+  }
 
   const allGlyphs: GlyphInput[] = [
     ...userGlyphs,
     ...companionGlyphs,
+    ...extraTriggerGlyphs,
     ...(niqqudBundle?.markGlyphs ?? []),
   ];
+
+  // Resolve GSUB rules against a given Unicode->GlyphID table (OTF and TTF assign distinct GIDs)
+  const resolveGsubRules = (gidByUnicode: Map<number, number>): ResolvedGsubRule[] => {
+    const out: ResolvedGsubRule[] = [];
+    for (const r of activeGsubRules) {
+      const targetUnicode = compiledUnicodeByGlyphId.get(r.targetGlyphId);
+      if (targetUnicode === undefined) continue;
+      const targetGid = gidByUnicode.get(targetUnicode);
+      if (targetGid === undefined) continue;
+      const chars = Array.from(r.sequence);
+      const inputGids: number[] = [];
+      const inputNames: string[] = [];
+      let allFound = true;
+      for (const ch of chars) {
+        const cp = ch.codePointAt(0);
+        if (cp === undefined) {
+          allFound = false;
+          break;
+        }
+        const gid = gidByUnicode.get(cp);
+        if (gid === undefined) {
+          allFound = false;
+          break;
+        }
+        inputGids.push(gid);
+        inputNames.push(charNameByUnicode.get(cp) ?? `uni${cp.toString(16).toUpperCase().padStart(4, '0')}`);
+      }
+      if (!allFound || inputGids.length === 0) continue;
+      out.push({
+        id: r.id,
+        feature: r.feature,
+        sequence: r.sequence,
+        inputGids,
+        targetGid,
+        inputNames,
+        targetName: glyphNameById.get(r.targetGlyphId) ?? 'alt.glyph',
+        note: r.note,
+      });
+    }
+    return out;
+  };
+
+  const featureCode = buildOpenTypeFeatureFile(
+    activeGsubRules,
+    glyphNameById,
+    charNameByUnicode,
+    familyName
+  );
 
   // Script & code-page classification based strictly on actual compiled glyph coverage
   const allUnicodes = new Set<number>([32, 0x00a0, 0x200f, ...allGlyphs.map((g) => g.unicode)]);
@@ -786,7 +951,13 @@ export async function compileAllFontFormats(
     fallbackGlyphIds: otHebrewAllGids,
     includeLatinScript: hasLatinLetters,
   });
-  const otGsubBytes = buildHebrewGsubTableBytes(otHebrewAllGids, hasLatinLetters);
+  const otResolvedGsubRules = resolveGsubRules(otIndexByUnicode);
+  const otGsubBundle = buildFullGsubTableBytes({
+    hebrewGlyphIds: otHebrewAllGids,
+    includeLatinScript: hasLatinLetters,
+    resolvedRules: otResolvedGsubRules,
+  });
+  const otGsubBytes = otGsubBundle.bytes;
   const otGdefBytes =
     otMarkData && otMarkGids.size > 0
       ? buildGdefTableBytes(otGlyphs.length, otBaseGids, otMarkGids)
@@ -825,7 +996,7 @@ export async function compileAllFontFormats(
     yMax: envelope.yMax,
     isBold,
     isItalic,
-    maxContext: otResolvedPairs.length > 0 ? 2 : 1,
+    maxContext: Math.max(otResolvedPairs.length > 0 ? 2 : 1, otGsubBundle.maxSequenceLen),
   };
 
   const otfBuffer = patchAndInjectSfntTables(toNodeBuffer(otFont.toArrayBuffer()), {
@@ -993,7 +1164,13 @@ export async function compileAllFontFormats(
     fallbackGlyphIds: feHebrewAllGids,
     includeLatinScript: hasLatinLetters,
   });
-  const feGsubBytes = buildHebrewGsubTableBytes(feHebrewAllGids, hasLatinLetters);
+  const feResolvedGsubRules = resolveGsubRules(feIndexByUnicode);
+  const feGsubBundle = buildFullGsubTableBytes({
+    hebrewGlyphIds: feHebrewAllGids,
+    includeLatinScript: hasLatinLetters,
+    resolvedRules: feResolvedGsubRules,
+  });
+  const feGsubBytes = feGsubBundle.bytes;
   const feGdefBytes =
     feMarkData && feMarkGids.size > 0
       ? buildGdefTableBytes(ttfObj.glyf.length, feBaseGids, feMarkGids)
@@ -1068,6 +1245,8 @@ export async function compileAllFontFormats(
     },
     kernPairCount: feResolvedPairs.length,
     hasGposMarkToBase: Boolean(feGposBytes && feGdefBytes),
+    gsubRuleCount: feResolvedGsubRules.length,
+    gsubFeatureTags: feGsubBundle.activeFeatures,
   });
 
   const assets: Record<FontFormat, CompiledFontAsset> = {
@@ -1134,6 +1313,8 @@ export async function compileAllFontFormats(
     styleName,
     glyphCount: allGlyphs.length,
     kernPairCount: feResolvedPairs.length,
+    gsubRuleCount: feResolvedGsubRules.length,
+    featureCode,
     assets,
     cssSnippet,
     qaReport,

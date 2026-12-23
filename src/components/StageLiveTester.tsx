@@ -1,12 +1,15 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { RefreshCw, ChevronLeft } from 'lucide-react';
 import { useI18n } from '../lib/i18n';
-import type { CompileFontResponse, ExtractedGlyph } from '../types/font';
+import type { CompileFontResponse, ExtractedGlyph, GlyphSubstitutionRule, OpenTypeFeatureTag } from '../types/font';
+
+const OT_TAGS: OpenTypeFeatureTag[] = ['liga', 'dlig', 'calt', 'salt', 'swsh', 'fina'];
 
 interface StageLiveTesterProps {
   compiled: CompileFontResponse | null;
   liveFontFamily: string | null;
   glyphs: ExtractedGlyph[];
+  gsubRules?: GlyphSubstitutionRule[];
   isCompiling: boolean;
   compileError: string | null;
   direction: 'rtl' | 'ltr';
@@ -19,6 +22,7 @@ export const StageLiveTester: React.FC<StageLiveTesterProps> = ({
   compiled,
   liveFontFamily,
   glyphs,
+  gsubRules = [],
   isCompiling,
   compileError,
   direction,
@@ -53,6 +57,22 @@ export const StageLiveTester: React.FC<StageLiveTesterProps> = ({
   const [letterSpacing, setLetterSpacing] = useState(0);
   const [lineHeight, setLineHeight] = useState(1.3);
   const [textDir, setTextDir] = useState<'rtl' | 'ltr'>(direction);
+  const [otFeatures, setOtFeatures] = useState<Record<OpenTypeFeatureTag, boolean>>({
+    liga: true,
+    dlig: true,
+    calt: true,
+    salt: true,
+    swsh: true,
+    fina: true,
+  });
+  const fontFeatureSettingsCss = useMemo(
+    () => OT_TAGS.map((tag) => `"${tag}" ${otFeatures[tag] ? 1 : 0}`).join(', '),
+    [otFeatures]
+  );
+  const activeTriggers = useMemo(
+    () => gsubRules.filter((r) => r.enabled && r.sequence.trim()).map((r) => r.sequence),
+    [gsubRules]
+  );
   const userEditedRef = useRef(false);
 
   useEffect(() => {
@@ -230,12 +250,38 @@ export const StageLiveTester: React.FC<StageLiveTesterProps> = ({
             >
               English
             </button>
+            {activeTriggers.length > 0 && (
+              <button
+                type="button"
+                onClick={() => applySamplePreset(activeTriggers.join(' '), direction)}
+                className="px-2.5 py-1 text-xs bg-blue-50 hover:bg-blue-100 border border-blue-200 text-blue-800 rounded-md transition-colors font-medium"
+              >
+                {tr(`ליגטורות (${activeTriggers.length})`, `Ligatures (${activeTriggers.length})`)}
+              </button>
+            )}
           </div>
-          {compiled && (
-            <span className="text-xs text-zinc-500 font-mono tabular-nums">
-              {compiled.familyName} · {compiled.glyphCount} {tr('תווים', 'glyphs')}
-            </span>
-          )}
+          <div className="flex items-center gap-2 flex-wrap">
+            {OT_TAGS.map((tag) => (
+              <button
+                key={tag}
+                type="button"
+                onClick={() => setOtFeatures((prev) => ({ ...prev, [tag]: !prev[tag] }))}
+                className={`px-1.5 py-0.5 text-[11px] font-mono rounded border transition-colors ${
+                  otFeatures[tag]
+                    ? 'bg-[#2563EB] border-[#2563EB] text-white'
+                    : 'bg-zinc-100 border-zinc-200 text-zinc-500'
+                }`}
+                title={`OpenType ${tag}`}
+              >
+                {tag}
+              </button>
+            ))}
+            {compiled && (
+              <span className="text-xs text-zinc-500 font-mono tabular-nums">
+                {compiled.familyName} · {compiled.glyphCount} {tr('תווים', 'glyphs')}
+              </span>
+            )}
+          </div>
         </div>
 
         <textarea
@@ -249,6 +295,7 @@ export const StageLiveTester: React.FC<StageLiveTesterProps> = ({
           placeholder={tr('הקלד כאן כדי לבדוק את הפונט שלך...', 'Type here to test your font...')}
           style={{
             fontFamily: liveFontFamily ? `'${liveFontFamily}', sans-serif` : 'inherit',
+            fontFeatureSettings: fontFeatureSettingsCss,
             fontSize: `${fontSize}px`,
             letterSpacing: `${letterSpacing}px`,
             lineHeight,
