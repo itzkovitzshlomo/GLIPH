@@ -3105,7 +3105,7 @@ export default function App() {
                 ? tr(`התקן v${desktopUpdater.availableVersion}`, `Install v${desktopUpdater.availableVersion}`)
                 : desktopUpdater?.status === 'available'
                   ? tr(`עדכון v${desktopUpdater.availableVersion}`, `Update v${desktopUpdater.availableVersion}`)
-                  : `v${desktopUpdater?.currentVersion || '1.9.0'}`}
+                  : `v${desktopUpdater?.currentVersion || '1.10.0'}`}
             </span>
           </button>
         </div>
@@ -3502,7 +3502,7 @@ export default function App() {
             )}
           </span>
           <span className="text-[#525252] hidden sm:inline">|</span>
-          <span>GlyphCraft v{desktopUpdater?.currentVersion || '1.9.0'}</span>
+          <span>GlyphCraft v{desktopUpdater?.currentVersion || '1.10.0'}</span>
         </div>
       </footer>
 

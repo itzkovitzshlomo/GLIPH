@@ -137,6 +137,8 @@ export interface McpServerStatusSnapshot {
   appExecPath: string | null;
   uiConnected: boolean;
   mcpClientCount: number;
+  oauthEnabled?: boolean;
+  oauthClientCount?: number;
   lastActivityAt: string | null;
   activityLog: McpActivityEntry[];
   workspaceSummary: {

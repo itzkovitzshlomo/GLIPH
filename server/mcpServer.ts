@@ -4,6 +4,13 @@ import fs from 'fs';
 import path from 'path';
 import svgpath from 'svgpath';
 import { compileAllFontFormats } from './fontCompiler.ts';
+import {
+  attachMcpOAuthRoutes,
+  createMcpCorsMiddleware,
+  createRequireMcpAuthMiddleware,
+  isSameOriginOrLoopback,
+  McpOAuthManager,
+} from './mcpOAuth.ts';
 import type {
   McpActivityEntry,
   McpServerStatusSnapshot,
@@ -19,7 +26,7 @@ const PROTOCOL_VERSION = '2024-11-05';
 const SUPPORTED_PROTOCOL_VERSIONS = new Set(['2024-11-05', '2025-03-26', '2025-06-18']);
 const HEBREW_BASE_CHARS = Array.from('אבגדהוזחטיכלמנסעפצקרשת');
 const HEBREW_SOFIOT_CHARS = Array.from('ךםןףץ');
-const VALID_TABS = new Set<StudioTab>(['upload', 'glyphs', 'kerning', 'preview', 'export']);
+const VALID_TABS = new Set<StudioTab>(['upload', 'glyphs', 'kerning', 'alternates', 'preview', 'export']);
 const VALID_FORMATS = new Set<FontFormat>(['ttf', 'otf', 'woff2', 'woff', 'svg', 'eot']);
 const ROUND_OVERSHOOT_CHARS = new Set([
   'ס', 'ם', 'ע', 'ט', 'O', 'C', 'G', 'Q', 'S', 'U', 'o', 'c', 'e', 's', '0', '3', '6', '8', '9',
@@ -595,6 +602,7 @@ export const GLYPHCRAFT_MCP_TOOLS: McpToolDef[] = [
 ];
 
 export class McpWorkspaceHub {
+  readonly oauth = new McpOAuthManager();
   private snapshot: McpWorkspaceSnapshot = createInitialSnapshot();
   private uiClients = new Set<Response>();
   private sseClients = new Map<string, Response>();
@@ -617,6 +625,12 @@ export class McpWorkspaceHub {
     stdioScriptPath: null,
     appExecPath: null,
   };
+
+  constructor() {
+    this.oauth.setOnChange(() => {
+      this.broadcastUiEvent('status', this.getStatusSnapshot());
+    });
+  }
 
   setHostInfo(patch: Partial<typeof this.hostInfo>): void {
     this.hostInfo = { ...this.hostInfo, ...patch };
@@ -706,6 +720,8 @@ export class McpWorkspaceHub {
       appExecPath,
       uiConnected: this.uiClients.size > 0 || Date.now() - this.lastUiSyncMs < 30_000,
       mcpClientCount: this.sseClients.size,
+      oauthEnabled: true,
+      oauthClientCount: this.oauth.getConnectedClientCount(),
       lastActivityAt: this.activityLog[0]?.at ?? null,
       activityLog: this.activityLog.slice(0, 15),
       workspaceSummary: {
@@ -1484,7 +1500,7 @@ export class McpWorkspaceHub {
         },
         serverInfo: {
           name: 'glyphcraft-font-studio',
-          version: '1.9.0',
+          version: '1.10.0',
         },
         instructions:
           'You are connected live to GlyphCraft Font Studio. Call get_workspace_status and list_glyphs to inspect the active font, edit glyphs/contours/kerning/metadata continuously, navigate the studio UI, and compile/QA OpenType fonts.',
@@ -1573,10 +1589,24 @@ export function attachMcpRoutes(
   options?: { exposeUiSyncRoutes?: boolean }
 ): void {
   const exposeUiSync = options?.exposeUiSyncRoutes !== false;
+  const mcpCors = createMcpCorsMiddleware();
+  const requireMcpAuth = createRequireMcpAuthMiddleware(hub.oauth);
+
+  // OAuth 2.1 Discovery, Dynamic Client Registration, Consent & Token endpoints
+  attachMcpOAuthRoutes(app, hub.oauth, () => hub.getSnapshot());
 
   if (exposeUiSync) {
     app.get('/api/mcp/status', (_req: Request, res: Response) => {
       res.json(hub.getStatusSnapshot());
+    });
+
+    app.post('/api/mcp/oauth/revoke-all', (req: Request, res: Response) => {
+      if (!isSameOriginOrLoopback(req)) {
+        res.status(403).json({ error: 'Forbidden' });
+        return;
+      }
+      const revoked = hub.oauth.revokeAll();
+      res.json({ ok: true, revoked, status: hub.getStatusSnapshot() });
     });
 
     app.post('/api/mcp/state', (req: Request, res: Response) => {
@@ -1610,8 +1640,13 @@ export function attachMcpRoutes(
     });
   }
 
-  // Streamable HTTP MCP Endpoint (standard for Claude Code & modern MCP clients)
-  app.post('/mcp', async (req: Request, res: Response) => {
+  // CORS preflight on MCP transport routes (before auth)
+  app.options('/mcp', mcpCors);
+  app.options('/sse', mcpCors);
+  app.options('/messages', mcpCors);
+
+  // Streamable HTTP MCP Endpoint (standard for Claude Custom Connectors & Claude Code)
+  app.post('/mcp', mcpCors, requireMcpAuth, async (req: Request, res: Response) => {
     try {
       const body = req.body;
       if (Array.isArray(body)) {
@@ -1657,22 +1692,22 @@ export function attachMcpRoutes(
     }
   });
 
-  app.get('/mcp', (_req: Request, res: Response) => {
+  app.get('/mcp', mcpCors, requireMcpAuth, (_req: Request, res: Response) => {
     res.json({
       name: 'glyphcraft-font-studio',
-      version: '1.9.0',
+      version: '1.10.0',
       protocolVersion: PROTOCOL_VERSION,
       transport: 'streamable-http',
       sseEndpoint: '/sse',
     });
   });
 
-  app.delete('/mcp', (_req: Request, res: Response) => {
+  app.delete('/mcp', mcpCors, requireMcpAuth, (_req: Request, res: Response) => {
     res.status(204).end();
   });
 
   // Legacy HTTP + SSE MCP Transport (compatible with SSE-based MCP connectors)
-  app.get('/sse', (req: Request, res: Response) => {
+  app.get('/sse', mcpCors, requireMcpAuth, (req: Request, res: Response) => {
     res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
     res.setHeader('Cache-Control', 'no-cache, no-transform');
     res.setHeader('Connection', 'keep-alive');
@@ -1695,7 +1730,7 @@ export function attachMcpRoutes(
     });
   });
 
-  app.post('/messages', async (req: Request, res: Response) => {
+  app.post('/messages', mcpCors, requireMcpAuth, async (req: Request, res: Response) => {
     try {
       const sessionId = typeof req.query.sessionId === 'string' ? req.query.sessionId : '';
       const reply = await hub.handleJsonRpc((req.body ?? {}) as JsonRpcRequest);
